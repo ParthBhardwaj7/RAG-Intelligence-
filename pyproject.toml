@@ -1,0 +1,138 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-document-intelligence"
+version = "1.0.0"
+description = "Production-grade Retrieval-Augmented Generation (RAG) Document Intelligence API"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "RAG Intelligence" }]
+dependencies = [
+    # Web framework + ASGI server
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.12",
+    # Config / validation
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "email-validator>=2.2",
+    # Database
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "aiosqlite>=0.20",          # test/dev only at runtime, kept here for sqlite-backed local runs
+    "alembic>=1.14",
+    # Redis (queue, cache, rate limiting)
+    "redis>=5.2",
+    # Vector store client
+    "chromadb>=0.5.23",
+    # PDF parsing
+    "pymupdf>=1.24.14",
+    # LLM + embeddings
+    "openai>=1.57",
+    # Observability
+    "langfuse>=2.57",
+    "structlog>=24.4",
+    "prometheus-client>=0.21",
+    # Auth
+    "bcrypt>=4.2",
+    "pyjwt>=2.10",
+    # HTTP client (health checks, outbound calls)
+    "httpx>=0.28",
+    # Retrieval
+    "rank-bm25>=0.2.2",
+    # Resilience (retries with exponential backoff)
+    "tenacity>=9.0",
+    # Object storage (S3-compatible)
+    "boto3>=1.35",
+    # Fast JSON serialization for responses/logs
+    "orjson>=3.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "locust>=2.32",
+    "types-orjson",
+    "types-boto3",
+]
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "-q --strict-markers"
+markers = [
+    "unit: fast, hermetic unit tests (no external services)",
+    "integration: tests backed by real Postgres/Redis/ChromaDB (docker compose)",
+    "e2e: full-stack tests: upload -> ingest -> query -> citations",
+    "security: adversarial tests (authz, injection, rate limits, malformed input)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:chromadb.*",
+    "ignore::DeprecationWarning:pydantic.*",
+]
+
+[tool.coverage.run]
+source = ["app"]
+omit = ["app/main.py"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E", "W",     # pycodestyle
+    "F",          # pyflakes
+    "I",          # isort
+    "B",          # bugbear
+    "UP",         # pyupgrade
+    "S",          # bandit (security)
+    "SIM",        # simplify
+    "C4",         # comprehensions
+    "RUF",        # ruff-specific
+]
+ignore = [
+    "S101",  # assert allowed in tests
+    "B008",  # FastAPI Depends() in defaults is idiomatic
+    "SIM105", # try/except-pass is intentional around optional observability/caches
+    "S110",   # same: defensive suppression of best-effort side effects
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107", "S311", "E501", "B017"]
+"load_tests/**" = ["S106", "S311"]
+"scripts/**" = ["T201", "SIM115"]
+"evaluation/**" = ["T201"]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = []
+warn_unused_ignores = false
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+ignore_missing_imports = true
+exclude = ["migrations/", "load_tests/", "scripts/", "evaluation/"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*", "app.workers.*"]
+disallow_untyped_defs = false

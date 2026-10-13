@@ -1,0 +1,103 @@
+{
+  "name": "aurora-annual-report-2025",
+  "fixture_document": "aurora_report.pdf",
+  "description": "Retrieval and generation ground truth for the synthetic Aurora Dynamics annual report. Every fact lives on exactly one page, so page-level relevance is exact by construction.",
+  "questions": [
+    {
+      "id": "q01",
+      "question": "What was the company's total revenue in fiscal year 2025?",
+      "expected_answer": "Total revenue was 4.2 billion dollars, an increase of 12 percent over fiscal 2024.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 3}]
+    },
+    {
+      "id": "q02",
+      "question": "How much revenue did the Cloud segment generate in 2025?",
+      "expected_answer": "The Cloud segment generated 2.4 billion dollars of revenue in 2025.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 4}]
+    },
+    {
+      "id": "q03",
+      "question": "What was the net income for fiscal 2025?",
+      "expected_answer": "Net income for fiscal 2025 reached 540 million dollars.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 6}]
+    },
+    {
+      "id": "q04",
+      "question": "How many employees does Aurora Dynamics have?",
+      "expected_answer": "The company employs 4500 people across 14 offices worldwide.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 2}]
+    },
+    {
+      "id": "q05",
+      "question": "When was Aurora Dynamics founded and where is it headquartered?",
+      "expected_answer": "Aurora Dynamics was founded in 2012 and is headquartered in Seattle, Washington.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 2}]
+    },
+    {
+      "id": "q06",
+      "question": "How many new enterprise customers were added in 2025?",
+      "expected_answer": "120 new enterprise customers were added during 2025.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 7}]
+    },
+    {
+      "id": "q07",
+      "question": "What was the customer churn rate in 2025?",
+      "expected_answer": "The annual customer churn rate held steady at 4 percent.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 7}]
+    },
+    {
+      "id": "q08",
+      "question": "Which flagship products does Aurora Dynamics offer?",
+      "expected_answer": "Aurora Cloud, Aurora Edge, and Aurora Insights.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 8}]
+    },
+    {
+      "id": "q09",
+      "question": "What is the revenue guidance for fiscal 2026?",
+      "expected_answer": "Management guides total revenue between 4.7 and 4.9 billion dollars.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 10}]
+    },
+    {
+      "id": "q10",
+      "question": "What was the gross margin in 2025?",
+      "expected_answer": "Gross margin improved to 61 percent from 58 percent in the prior year.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 3}]
+    },
+    {
+      "id": "q11",
+      "question": "How much did the company spend on research and development?",
+      "expected_answer": "Research and development spending totalled 0.9 billion dollars in 2025.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 5}]
+    },
+    {
+      "id": "q12",
+      "question": "What is the company's carbon neutrality target?",
+      "expected_answer": "Aurora Dynamics targets carbon neutrality across all operations by 2030.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 9}]
+    },
+    {
+      "id": "q13",
+      "question": "What were selling, general and administrative expenses in 2025?",
+      "expected_answer": "Selling, general and administrative expenses were 0.6 billion dollars.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 5}]
+    },
+    {
+      "id": "q14",
+      "question": "How many active enterprise accounts did the company serve at the end of 2025?",
+      "expected_answer": "900 active enterprise accounts.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 7}]
+    },
+    {
+      "id": "q15",
+      "question": "What were diluted earnings per share in fiscal 2025?",
+      "expected_answer": "Diluted earnings per share were 2.15 dollars.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 6}]
+    },
+    {
+      "id": "q16",
+      "question": "What share of electricity came from renewable sources in 2025?",
+      "expected_answer": "38 percent of electricity came from renewable sources, up from 27 percent in 2024.",
+      "expected_sources": [{"document": "aurora_report.pdf", "page": 9}]
+    }
+  ]
+}
