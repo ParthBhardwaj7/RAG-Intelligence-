@@ -52,6 +52,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+local = [
+    "fastembed>=0.4.2",
+]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -75,6 +78,8 @@ markers = [
     "integration: tests backed by real Postgres/Redis/ChromaDB (docker compose)",
     "e2e: full-stack tests: upload -> ingest -> query -> citations",
     "security: adversarial tests (authz, injection, rate limits, malformed input)",
+    "smoke: short production-path gate (health, auth, one upload, one query)",
+    "resilience: dependency failures with a controlled error envelope",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:chromadb.*",
@@ -136,3 +141,8 @@ exclude = ["migrations/", "load_tests/", "scripts/", "evaluation/"]
 [[tool.mypy.overrides]]
 module = ["tests.*", "app.workers.*"]
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["evaluation.*"]
+ignore_errors = true
+follow_imports = "skip"

@@ -98,12 +98,16 @@ on the retry path. Jobs additionally report `DEAD` after exhausting attempts.
 {
   "query": "What was the company's revenue in 2025?",
   "document_ids": ["doc_64815f..."],
-  "top_k": 10
+  "top_k": 10,
+  "strategy": "hybrid",
+  "rerank": true
 }
 ```
 
 * `document_ids` optional — omit to search all your READY documents.
 * `top_k` 1–50 (default 10).
+* `strategy` optional: `dense`, `keyword`, or `hybrid`. Omitted uses `RETRIEVAL_STRATEGY`.
+* `rerank` optional. Omitted uses `RETRIEVAL_ENABLE_RERANKER`.
 * Rate limit: `RATELIMIT_QUERY_REQUESTS_PER_MINUTE` (default 30/min per user).
 
 Response:
@@ -137,9 +141,16 @@ Response:
 }
 ```
 
-When retrieval finds nothing relevant the answer is exactly *"I don't have
-enough information in the provided documents to answer this."* with empty
-sources — the system does not guess.
+When retrieval produces no context blocks the answer is exactly *"I don't have
+enough information in the provided documents to answer this."* and `sources` is
+empty. The same sentence is in the system prompt, so a model can also abstain
+while `sources` still lists the chunks that were retrieved. The system does not
+guess a fact that is not in those chunks.
+
+`POST /api/v1/query/inspect` runs the same retrieval path and returns
+`metadata` plus `stages` (`dense`, `keyword`, `fused` when the strategy is
+hybrid). It does not call the chat model, does not write the query cache, and
+does not persist a query row.
 
 Citations (`[n]` markers in the answer) always reference blocks that were
 actually sent to the model; out-of-range markers are stripped before the
@@ -150,11 +161,12 @@ response is returned.
 | Endpoint | Description |
 |---|---|
 | `GET /health` | Liveness: always cheap, no dependency checks |
-| `GET /ready` | Readiness: probes Postgres, Redis, ChromaDB, object storage |
+| `GET /ready` | Readiness: probes Postgres, Redis, ChromaDB, and object storage. Also reports worker heartbeat, queue depth, whether Langfuse keys are set, and the storage backend. A missing worker does not flip `status` to `degraded`. |
 | `GET /metrics` | Prometheus metrics (not in OpenAPI schema) |
 
 `/ready` returns `status: "degraded"` with per-dependency booleans when any
-check fails — the service stays up and reports honestly.
+dependency check fails — the service stays up and reports honestly. Queue depth
+is consumer-group lag plus pending plus the retry sorted set, not the raw stream length.
 
 ## Rate limits
 
@@ -169,4 +181,31 @@ Fixed-window counters per user (per IP before authentication), stored in Redis.
 | `POST /documents` | 20 |
 
 A 2× burst multiplier absorbs short spikes (configurable via
-`RATELIMIT_BURST_MULTIPLIER`).
+`RATELIMIT_BURST_MULTIPLIER`). If Redis raises, the process uses an in-memory
+window for that call. The fallback is per process and is capped at 100,000 keys.
+A Redis outage does not fail the request on its own.
+
+## Studio
+
+All of these require `Authorization: Bearer <token>` and are scoped to that user
+except the read-only settings and evaluation report files, which contain no
+secrets and no other tenant's documents.
+
+| Endpoint | Method | Description |
+|---|---|---|
+| `/api/v1/studio/summary` | GET | Document counts by status, recent documents, and stats over the latest 200 queries |
+| `/api/v1/documents/{document_id}/chunks` | GET | Chunks for an owned document (`limit` ≤ 200, `offset`) |
+| `/api/v1/documents/{document_id}/jobs` | GET | Ingestion jobs for an owned document |
+| `/api/v1/activity/queries` | GET | Recent queries (`limit` ≤ 200, `offset`) |
+| `/api/v1/activity/queries/{query_id}` | GET | One owned query |
+| `/api/v1/usage` | GET | Token and estimated-cost totals. `actual_provider_spend_usd` is `0.0` in offline mode and `null` otherwise (the API does not read a provider invoice) |
+| `/api/v1/settings` | GET | Provider, model, embedding identity, retrieval settings. No API keys. `mutable` is false |
+| `/api/v1/evaluation/reports` | GET | Names of JSON files under `evaluation/reports` |
+| `/api/v1/evaluation/reports/{name}` | GET | One report. Paths outside that directory are 404 |
+| `/api/v1/evaluation/runs` | POST | `{"mode":"offline"}` or `{"mode":"live"}`. `live` returns 422 when the chat model is `fake-llm` |
+
+Chat provider selection is `LLM_PROVIDER=auto|groq|openai|offline`. `auto` uses
+Groq when `GROQ_API_KEY` is set, otherwise OpenAI, otherwise the fake LLM.
+Embedding selection is independent: `EMBEDDING_PROVIDER=auto|local|openai|deterministic`.
+`auto` uses fastembed when the `local` extra is installed and otherwise
+deterministic hash embeddings. Groq does not provide embeddings.

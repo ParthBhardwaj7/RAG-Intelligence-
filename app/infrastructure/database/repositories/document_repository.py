@@ -92,6 +92,42 @@ class DocumentRepository:
         total = (await self.session.execute(count_stmt)).scalar_one()
         return list(rows), int(total)
 
+    async def activate_version(
+        self,
+        document_id: uuid.UUID,
+        new_version: int,
+        *,
+        chunk_count: int,
+        page_count: int | None = None,
+    ) -> None:
+        """Atomically promote staged index version to active_version in PostgreSQL."""
+        values: dict = {
+            "active_version": new_version,
+            "staging_version": None,
+            "status": DocumentStatus.READY,
+            "chunk_count": chunk_count,
+            "error_message": None,
+            "updated_at": datetime.now(UTC),
+        }
+        if page_count is not None:
+            values["page_count"] = page_count
+        await self.session.execute(update(Document).where(Document.id == document_id).values(**values))
+        await self.session.flush()
+
+    async def stage_version(
+        self,
+        document_id: uuid.UUID,
+        staging_version: int,
+        status: DocumentStatus = DocumentStatus.PROCESSING,
+    ) -> None:
+        """Set document to staging version while keeping active_version unchanged for query serving."""
+        await self.session.execute(
+            update(Document)
+            .where(Document.id == document_id)
+            .values(staging_version=staging_version, status=status, updated_at=datetime.now(UTC))
+        )
+        await self.session.flush()
+
     async def update_status(
         self,
         document_id: uuid.UUID,
@@ -117,6 +153,15 @@ class DocumentRepository:
         for 'search all documents' queries."""
         stmt = select(Document.content_hash).where(Document.user_id == user_id, Document.status == DocumentStatus.READY)
         return [row[0] for row in (await self.session.execute(stmt)).all()]
+
+    async def counts_by_status(self, user_id: uuid.UUID) -> dict[str, int]:
+        stmt = (
+            select(Document.status, func.count())
+            .where(Document.user_id == user_id)
+            .group_by(Document.status)
+        )
+        rows = (await self.session.execute(stmt)).all()
+        return {status.value if hasattr(status, "value") else str(status): int(count) for status, count in rows}
 
     async def count_chunks(self, document_id: uuid.UUID) -> int:
         stmt = select(func.count()).select_from(Chunk).where(Chunk.document_id == document_id)

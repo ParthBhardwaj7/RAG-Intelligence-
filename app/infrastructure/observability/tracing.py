@@ -56,46 +56,64 @@ class _NoopTrace:
 
 
 class _LangfuseObservation:
-    def __init__(self, obs: Any, truncate: int) -> None:
-        self._obs = obs
+    """Wraps a Langfuse context manager. `start_observation` is not a context manager in v4."""
+
+    def __init__(self, context_manager: Any, truncate: int) -> None:
+        self._context_manager = context_manager
+        self._span: Any = None
         self._truncate = truncate
+        self._open = False
 
     def _clip(self, value: object) -> object:
         if isinstance(value, str) and len(value) > self._truncate:
             return value[: self._truncate] + "…[truncated]"
         return value
 
+    def _ensure(self) -> Any:
+        if not self._open:
+            self._span = self._context_manager.__enter__()
+            self._open = True
+        return self._span
+
     def update(self, **kwargs: object) -> _LangfuseObservation:
         try:
             clean = {k: self._clip(v) for k, v in kwargs.items()}
-            self._obs.update(**clean)
+            self._ensure().update(**clean)
         except Exception as exc:  # pragma: no cover - defensive
             logger.debug("langfuse_update_failed", error=exc.__class__.__name__)
         return self
 
     def __enter__(self) -> _LangfuseObservation:
-        self._obs.__enter__()
+        self._ensure()
         return self
 
     def __exit__(self, *exc: object) -> None:
-        try:
-            self._obs.__exit__(*exc)
-        except Exception:  # pragma: no cover - defensive
-            pass
+        self._close(exc if exc else None)
 
     def end(self) -> None:
+        self._close(None)
+
+    def _close(self, exc: tuple[object, ...] | None) -> None:
+        if not self._open:
+            return
         try:
-            self._obs.end()
+            if exc:
+                self._context_manager.__exit__(*exc)
+            else:
+                self._context_manager.__exit__(None, None, None)
         except Exception:  # pragma: no cover - defensive
             pass
+        self._open = False
 
 
 class LangfuseTrace:
     """A single query-level trace with nested observations."""
 
-    def __init__(self, client: Any, *, truncate_chars: int) -> None:
+    def __init__(self, client: Any, *, truncate_chars: int, root: Any) -> None:
         self._client = client
         self._truncate = truncate_chars
+        self._root = root
+        self._closed = False
         self.trace_id: str | None = self._safe(lambda: client.get_current_trace_id())
 
     def _safe(self, fn: Callable[[], Any]) -> Any:
@@ -108,10 +126,12 @@ class LangfuseTrace:
     def observation(
         self, name: str, as_type: str = "span", **kwargs: object
     ) -> _LangfuseObservation | _NoopObservation:
-        obs = self._safe(lambda: self._client.start_observation(name=name, as_type=as_type, **kwargs))
-        if obs is None:
+        context_manager = self._safe(
+            lambda: self._client.start_as_current_observation(name=name, as_type=as_type, **kwargs)
+        )
+        if context_manager is None:
             return _NoopObservation()
-        return _LangfuseObservation(obs, self._truncate)
+        return _LangfuseObservation(context_manager, self._truncate)
 
     def _clip(self, value: object) -> object:
         if isinstance(value, str) and len(value) > self._truncate:
@@ -119,10 +139,17 @@ class LangfuseTrace:
         return value
 
     def finish(self, metadata: dict | None = None, output: object = None, level: str = "DEFAULT") -> None:
+        if self._closed:
+            return
         try:
             self._client.update_current_span(metadata=metadata, output=self._clip(output), level=level)
         except Exception as exc:  # pragma: no cover - defensive
             logger.debug("langfuse_finish_failed", error=exc.__class__.__name__)
+        try:
+            self._root.__exit__(None, None, None)
+        except Exception:  # pragma: no cover - defensive
+            pass
+        self._closed = True
 
 
 class _NoopTracer:
@@ -169,20 +196,21 @@ class LangfuseTracer:
         if self._client is None:
             return _NoopTrace()
         try:
-            obs = self._client.start_observation(
+            meta = dict(metadata or {})
+            if user_id:
+                meta["user_id"] = user_id
+            root = self._client.start_as_current_observation(
                 name=name,
                 as_type="span",
-                metadata=metadata or {},
+                metadata=meta,
+                input=input_query,
             )
-            obs.__enter__()
-            # Root observation acts as the trace; enrich with ids.
-            try:
-                self._client.update_current_observation(
-                    input=input_query,
-                )
-            except Exception:
-                pass
-            return LangfuseTrace(self._client, truncate_chars=self.settings.max_chunk_chars_logged)
+            root.__enter__()
+            return LangfuseTrace(
+                self._client,
+                truncate_chars=self.settings.max_chunk_chars_logged,
+                root=root,
+            )
         except Exception as exc:
             logger.warning("langfuse_trace_failed", error=exc.__class__.__name__)
             return _NoopTrace()

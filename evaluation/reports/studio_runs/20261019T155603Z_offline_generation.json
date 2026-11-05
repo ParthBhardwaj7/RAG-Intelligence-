@@ -1,0 +1,303 @@
+{
+  "dataset": "aurora-annual-report-2025",
+  "provider": "fake-llm",
+  "citation_precision": 0.1875,
+  "expected_page_hit_rate": 0.9375,
+  "faithfulness": null,
+  "answer_relevance": null,
+  "requires_credentials_for": [
+    "faithfulness",
+    "answer_relevance"
+  ],
+  "note": "Faithfulness and answer relevance need an LLM judge (OPENAI_API_KEY). They are reported as null rather than faked.",
+  "per_question": [
+    {
+      "id": "q01",
+      "answer": "Question: What was the company's total revenue in fiscal year 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 6\nPage 6 of 10\nProfitability. Net income for fiscal 2025 reached 540 million dollars. Diluted earnings per\nshare were 2.15 dollars. Operating cash flow was 720 million dollars for the year.\nThe effective tax rate declined to 21 percent from 24 percent, reflect",
+      "cited_pages": [
+        6,
+        3,
+        9,
+        1,
+        5
+      ],
+      "expected_pages": [
+        3
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 9.22
+    },
+    {
+      "id": "q02",
+      "answer": "Question: How much revenue did the Cloud segment generate in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 1\nPage 1 of 10\nAURORA DYNAMICS\n2025 ANNUAL REPORT\nPublished January 2026\nThis document contains forward-looking statements regarding Aurora Dynamics'\nfinancial condition and results of operations. These statements are based on current\nexpectations and involve r",
+      "cited_pages": [
+        1,
+        7,
+        2,
+        4,
+        8
+      ],
+      "expected_pages": [
+        4
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 3.25
+    },
+    {
+      "id": "q03",
+      "answer": "Question: What was the net income for fiscal 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 6\nPage 6 of 10\nProfitability. Net income for fiscal 2025 reached 540 million dollars. Diluted earnings per\nshare were 2.15 dollars. Operating cash flow was 720 million dollars for the year.\nThe effective tax rate declined to 21 percent from 24 percent, reflecting the full-year",
+      "cited_pages": [
+        6,
+        3,
+        7,
+        8,
+        4
+      ],
+      "expected_pages": [
+        6
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.78
+    },
+    {
+      "id": "q04",
+      "answer": "Question: How many employees does Aurora Dynamics have?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 9\nPage 9 of 10\nSustainability. Aurora Dynamics targets carbon neutrality across all operations by 2030.\nIn 2025, 38 percent of the company's electricity came from renewable sources, up from\n27 percent in 2024.\nScope one and two emissions declined 19 percent year over year",
+      "cited_pages": [
+        9,
+        5,
+        6,
+        1,
+        8
+      ],
+      "expected_pages": [
+        2
+      ],
+      "citation_precision": 0.0,
+      "expected_page_hit": false,
+      "no_citations_found": true,
+      "latency_ms": 2.86
+    },
+    {
+      "id": "q05",
+      "answer": "Question: When was Aurora Dynamics founded and where is it headquartered?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 3\nPage 3 of 10\nFinancial Highlights. In fiscal year 2025 the company reported total revenue of 4.2\nbillion dollars, an increase of 12 percent compared to fiscal 2024. Gross margin\nimproved to 61 percent from 58 percent in the prior year.\nRevenue quality ",
+      "cited_pages": [
+        3,
+        6,
+        8,
+        7,
+        2
+      ],
+      "expected_pages": [
+        2
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 3.61
+    },
+    {
+      "id": "q06",
+      "answer": "Question: How many new enterprise customers were added in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 7\nPage 7 of 10\nCustomers. Aurora Dynamics served 900 active enterprise accounts at the end of 2025,\nadding 120 new enterprise customers during the year. The annual customer churn rate\nheld steady at 4 percent.\nCustomer concentration continued to decline. The ten l",
+      "cited_pages": [
+        7,
+        8,
+        10,
+        6,
+        1
+      ],
+      "expected_pages": [
+        7
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 4.92
+    },
+    {
+      "id": "q07",
+      "answer": "Question: What was the customer churn rate in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 7\nPage 7 of 10\nCustomers. Aurora Dynamics served 900 active enterprise accounts at the end of 2025,\nadding 120 new enterprise customers during the year. The annual customer churn rate\nheld steady at 4 percent.\nCustomer concentration continued to decline. The ten largest custo",
+      "cited_pages": [
+        7,
+        9,
+        3,
+        8,
+        2
+      ],
+      "expected_pages": [
+        7
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 3.12
+    },
+    {
+      "id": "q08",
+      "answer": "Question: Which flagship products does Aurora Dynamics offer?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 8\nPage 8 of 10\nProducts. The company offers three flagship products: Aurora Cloud, the core data\nplatform; Aurora Edge, an on-premise appliance for latency-sensitive sites; and Aurora\nInsights, an analytics suite for business users.\nAurora Cloud received four major ",
+      "cited_pages": [
+        8,
+        7,
+        9,
+        10,
+        1
+      ],
+      "expected_pages": [
+        8
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.76
+    },
+    {
+      "id": "q09",
+      "answer": "Question: What is the revenue guidance for fiscal 2026?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 3\nPage 3 of 10\nFinancial Highlights. In fiscal year 2025 the company reported total revenue of 4.2\nbillion dollars, an increase of 12 percent compared to fiscal 2024. Gross margin\nimproved to 61 percent from 58 percent in the prior year.\nRevenue quality also improved. Rec",
+      "cited_pages": [
+        3,
+        10,
+        6,
+        2,
+        4
+      ],
+      "expected_pages": [
+        10
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.63
+    },
+    {
+      "id": "q10",
+      "answer": "Question: What was the gross margin in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 3\nPage 3 of 10\nFinancial Highlights. In fiscal year 2025 the company reported total revenue of 4.2\nbillion dollars, an increase of 12 percent compared to fiscal 2024. Gross margin\nimproved to 61 percent from 58 percent in the prior year.\nRevenue quality also improved. Recurring reve",
+      "cited_pages": [
+        3,
+        1,
+        6,
+        7,
+        5
+      ],
+      "expected_pages": [
+        3
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.84
+    },
+    {
+      "id": "q11",
+      "answer": "Question: How much did the company spend on research and development?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 1\nPage 1 of 10\nAURORA DYNAMICS\n2025 ANNUAL REPORT\nPublished January 2026\nThis document contains forward-looking statements regarding Aurora Dynamics'\nfinancial condition and results of operations. These statements are based on current\nexpectations and involv",
+      "cited_pages": [
+        1,
+        5,
+        2,
+        10,
+        4
+      ],
+      "expected_pages": [
+        5
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.24
+    },
+    {
+      "id": "q12",
+      "answer": "Question: What is the company's carbon neutrality target?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 9\nPage 9 of 10\nSustainability. Aurora Dynamics targets carbon neutrality across all operations by 2030.\nIn 2025, 38 percent of the company's electricity came from renewable sources, up from\n27 percent in 2024.\nScope one and two emissions declined 19 percent year over ye",
+      "cited_pages": [
+        9,
+        10,
+        2,
+        1,
+        8
+      ],
+      "expected_pages": [
+        9
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.23
+    },
+    {
+      "id": "q13",
+      "answer": "Question: What were selling, general and administrative expenses in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 5\nPage 5 of 10\nOperating Expenses. Research and development spending totalled 0.9 billion dollars in\n2025. Selling, general and administrative expenses were 0.6 billion dollars. Marketing\nspend reached 0.4 billion dollars.\nResearch investment concentrate",
+      "cited_pages": [
+        5,
+        10,
+        1,
+        8,
+        7
+      ],
+      "expected_pages": [
+        5
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 3.91
+    },
+    {
+      "id": "q14",
+      "answer": "Question: How many active enterprise accounts did the company serve at the end of 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 9\nPage 9 of 10\nSustainability. Aurora Dynamics targets carbon neutrality across all operations by 2030.\nIn 2025, 38 percent of the company's electricity came from renewable sources, up from\n27 percent in 2024.\nScope one and two emissions de",
+      "cited_pages": [
+        9,
+        10,
+        5,
+        1,
+        7
+      ],
+      "expected_pages": [
+        7
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.69
+    },
+    {
+      "id": "q15",
+      "answer": "Question: What were diluted earnings per share in fiscal 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 6\nPage 6 of 10\nProfitability. Net income for fiscal 2025 reached 540 million dollars. Diluted earnings per\nshare were 2.15 dollars. Operating cash flow was 720 million dollars for the year.\nThe effective tax rate declined to 21 percent from 24 percent, reflecting t",
+      "cited_pages": [
+        6,
+        1,
+        7,
+        5,
+        9
+      ],
+      "expected_pages": [
+        6
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.28
+    },
+    {
+      "id": "q16",
+      "answer": "Question: What share of electricity came from renewable sources in 2025?\n\nContext blocks:\n\n<<<CONTEXT_BLOCK_1>>>\nSource: aurora_report.pdf, page 9\nPage 9 of 10\nSustainability. Aurora Dynamics targets carbon neutrality across all operations by 2030.\nIn 2025, 38 percent of the company's electricity came from renewable sources, up from\n27 percent in 2024.\nScope one and two emissions declined 19 perce",
+      "cited_pages": [
+        9,
+        8,
+        2,
+        7,
+        6
+      ],
+      "expected_pages": [
+        9
+      ],
+      "citation_precision": 0.2,
+      "expected_page_hit": true,
+      "no_citations_found": true,
+      "latency_ms": 2.45
+    }
+  ]
+}

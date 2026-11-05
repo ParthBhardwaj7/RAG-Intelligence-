@@ -20,6 +20,9 @@ from app.core.exceptions import (
     UnsupportedDocumentError,
 )
 from app.core.security import prompt_injection_score
+from app.domain.ingestion.header_footer import clean_page_headers_and_footers
+from app.domain.ingestion.ocr_engine import OCREngine
+from app.domain.ingestion.table_extractor import extract_page_text_with_tables
 
 _CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _WHITESPACE_RE = re.compile(r"[ \t]+")
@@ -65,8 +68,9 @@ def normalize_text(text: str) -> str:
 class PDFParser:
     """Extracts per-page text from PDF bytes."""
 
-    def __init__(self, max_pages: int = 1500) -> None:
+    def __init__(self, max_pages: int = 1500, enable_ocr: bool = True) -> None:
         self.max_pages = max_pages
+        self.enable_ocr = enable_ocr
 
     async def parse(
         self,
@@ -82,6 +86,17 @@ class PDFParser:
         # Parsing runs in a worker thread: PyMuPDF is CPU-bound and thread-safe
         # per-document as long as each document is used from one thread at a time.
         return await asyncio.to_thread(self._parse_sync, data, document_id, filename)
+
+    def _extract_page_text(self, page: fitz.Page) -> str:
+        # Extract page text preserving table formatting as Markdown
+        raw = extract_page_text_with_tables(page)
+        if (not raw.strip() or len(raw.strip()) < 50) and self.enable_ocr:
+            ocr = OCREngine()
+            if ocr.is_scanned_page(page):
+                ocr_text = ocr.extract_ocr_text(page)
+                if ocr_text:
+                    raw = f"{raw}\n{ocr_text}".strip()
+        return raw
 
     def _parse_sync(self, data: bytes, document_id: str, filename: str) -> ParsedDocument:
         try:
@@ -101,13 +116,19 @@ class PDFParser:
                     safe_detail=f"PDF has {doc.page_count} pages; the limit is {self.max_pages}.",
                 )
 
+            raw_pages_text: list[str] = []
+            for i in range(doc.page_count):
+                page = doc.load_page(i)
+                raw = self._extract_page_text(page)
+                raw_pages_text.append(normalize_text(raw))
+
+            # Header and footer recurring removal across document pages
+            cleaned_pages_text = clean_page_headers_and_footers(raw_pages_text)
+
             pages: list[ParsedPage] = []
             empty: list[int] = []
             flagged: list[int] = []
-            for i in range(doc.page_count):
-                page = doc.load_page(i)
-                raw = page.get_text("text") or ""
-                text = normalize_text(raw)
+            for i, text in enumerate(cleaned_pages_text):
                 if len(text) > _MAX_PAGE_CHARS:
                     text = text[:_MAX_PAGE_CHARS]
                 if not text:

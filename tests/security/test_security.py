@@ -262,6 +262,95 @@ class TestPromptInjection:
         assert "obey me" in built.context_text  # content preserved as data
 
 
+class TestStudioBoundaries:
+    async def test_foreign_chunks_jobs_activity_and_summary(self, api_app):
+        client, container, fake_llm = api_app
+        _, token_a = await register_and_login(client)
+        _, token_b = await register_and_login(client)
+        pdf = make_pdf(["Tenant A private revenue 99."], _tmp(container) / "tenant.pdf").read_bytes()
+        upload = await upload_pdf(client, token_a, pdf, filename="tenant.pdf")
+        await drain_worker(container)
+        doc_id = upload["document_id"]
+        foreign = auth_headers(token_b)
+        assert (await client.get(f"/api/v1/documents/{doc_id}/chunks", headers=foreign)).status_code == 404
+        assert (await client.get(f"/api/v1/documents/{doc_id}/jobs", headers=foreign)).status_code == 404
+
+        fake_llm.responder = "private revenue [1]."
+        asked = await client.post(
+            "/api/v1/query",
+            headers=auth_headers(token_a),
+            json={"query": "What is the private revenue?", "document_ids": [doc_id]},
+        )
+        assert asked.status_code == 200, asked.text
+        query_id = (await client.get("/api/v1/activity/queries", headers=auth_headers(token_a))).json()["items"][0][
+            "query_id"
+        ]
+        assert (await client.get(f"/api/v1/activity/queries/{query_id}", headers=foreign)).status_code == 404
+        summary = await client.get("/api/v1/studio/summary", headers=foreign)
+        assert summary.json()["documents"]["total"] == 0
+        assert summary.json()["queries"]["total"] == 0
+
+    async def test_upload_rate_limit_does_not_block_another_budget(self, api_app, monkeypatch):
+        client, container, fake_llm = api_app
+        monkeypatch.setattr(container.settings.rate_limit, "upload_requests_per_minute", 1)
+        monkeypatch.setattr(container.settings.rate_limit, "query_requests_per_minute", 10)
+        monkeypatch.setattr(container.settings.rate_limit, "burst_multiplier", 1)
+        _, token = await register_and_login(client)
+        headers = auth_headers(token)
+        pdf = make_pdf(["rate limit upload"], _tmp(container) / "rate.pdf").read_bytes()
+        first = await client.post(
+            "/api/v1/documents", headers=headers, files={"file": ("rate.pdf", pdf, "application/pdf")}
+        )
+        assert first.status_code == 202, first.text
+        second = await client.post(
+            "/api/v1/documents", headers=headers, files={"file": ("rate-2.pdf", pdf + b" ", "application/pdf")}
+        )
+        assert second.status_code == 429
+        assert second.json()["error"]["code"] == "rate_limit_exceeded"
+        fake_llm.responder = "I don't have enough information in the provided documents to answer this."
+        asked = await client.post("/api/v1/query", headers=headers, json={"query": "still allowed"})
+        assert asked.status_code == 200, asked.text
+
+    async def test_oversized_request_body_is_413(self):
+        import httpx
+        from fastapi import FastAPI
+
+        from app.core.middleware import RequestContextMiddleware
+
+        app = FastAPI()
+        app.add_middleware(RequestContextMiddleware, max_body_bytes=32)
+
+        @app.post("/echo")
+        async def _echo() -> dict[str, bool]:
+            return {"ok": True}
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.post("/echo", content=b"x" * 64)
+        assert response.status_code == 413
+        assert response.json()["error"]["code"] == "payload_too_large"
+        assert "Traceback" not in response.text
+
+    async def test_evaluation_report_cannot_escape_the_reports_directory(self):
+        from app.api.v1.studio import evaluation_report
+        from app.core.exceptions import NotFoundError
+
+        for name in ("../.env", "..\\..\\..\\secret", "retrieval_eval.json/../../.env", "/etc/passwd"):
+            with pytest.raises(NotFoundError):
+                await evaluation_report(name, user=None)  # type: ignore[arg-type]
+
+    async def test_settings_do_not_echo_secrets(self, api_app):
+        client, container, _llm = api_app
+        _, token = await register_and_login(client)
+        settings = await client.get("/api/v1/settings", headers=auth_headers(token))
+        assert settings.status_code == 200
+        secret = container.settings.auth.jwt_secret
+        assert secret not in settings.text
+        assert "api_key" not in settings.text
+        assert "OPENAI_API_KEY" not in settings.text
+        assert "GROQ_API_KEY" not in settings.text
+
+
 def _tmp(container):
     """Scratch dir for building fixture PDFs."""
     import pathlib

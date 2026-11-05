@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import Settings
 from app.core.exceptions import FileValidationError, NotFoundError, QueueError
 from app.core.security import safe_filename, sha256_hex, validate_pdf_header
+from app.core.security_scanner import SecurityScanner
 from app.infrastructure.database.models import DocumentStatus
 from app.infrastructure.database.repositories.document_repository import DocumentRepository
 from app.infrastructure.database.repositories.ingestion_job_repository import IngestionJobRepository
@@ -83,6 +84,7 @@ class DocumentService:
         if not validate_pdf_header(content):
             raise FileValidationError("Invalid PDF", safe_detail="File content is not a valid PDF.")
 
+        SecurityScanner(max_file_size=ingest.max_file_size_bytes).scan_pdf_bytes(content)
         content_hash = sha256_hex(content)
 
         # ---- Persist metadata + blob + enqueue ---------------------------------
@@ -171,6 +173,30 @@ class DocumentService:
             await session.commit()
         await self.storage.delete(storage_key)
         logger.info("document_deleted", document_id=document_id)
+
+    async def reindex_document(self, user_id: uuid.UUID, document_id: str) -> UploadResult:
+        """Trigger Blue/Green re-indexing: preserves existing vector index while new version builds."""
+        doc_uuid = self._parse_doc_id(document_id)
+
+        async with self.session_factory() as session:
+            repo = DocumentRepository(session)
+            document = await repo.get_for_user(doc_uuid, user_id)
+            if not document:
+                raise NotFoundError("Document not found", safe_detail="Document not found")
+
+            # Blue/Green safety: Keep existing vectors active during re-indexing.
+            # Do NOT wipe vectors until the new version is validated and ready.
+            next_version = (document.active_version or 1) + 1
+            await repo.stage_version(document.id, next_version, DocumentStatus.PROCESSING)
+            job_repo = IngestionJobRepository(session)
+            job = await job_repo.create(document.id, max_attempts=self.settings.ingest.job_max_attempts)
+            await session.commit()
+
+            job_id = job.public_id
+
+        await self.queue.enqueue({"job_id": job_id, "document_id": document_id, "attempt": 0, "target_version": next_version, "reindex": True})
+        logger.info("document_reindex_triggered_blue_green", document_id=document_id, job_id=job_id)
+        return UploadResult(document_id=document_id, job_id=job_id, status=document.status.value)
 
     async def wait_document_ready(self, user_id: uuid.UUID, document_id: str, *, timeout_s: float = 60.0) -> bool:
         """Poll until the document reaches READY (or any terminal state).

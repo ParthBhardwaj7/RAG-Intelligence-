@@ -121,12 +121,24 @@ class RedisStreamQueue(JobQueue):
             raise QueueError("Failed to ack message") from exc
 
     async def depth(self) -> int:
+        """Unread lag plus pending and scheduled retries.
+
+        Stream length is not used: acknowledged messages stay in the stream
+        until trimmed, so XLEN grows forever and would pin the worker's drain
+        loop and the studio queue metric.
+        """
         try:
-            stream_len = await self.redis.xlen(self.stream_key)
-            pending = await self.redis.xpending(self.stream_key, self.consumer_group)
-            pending_count = pending.get("pending", 0) if isinstance(pending, dict) else 0
-            retry_count = await self.redis.zcard(self.retry_zset_key)
-            return int(stream_len) + int(pending_count) + int(retry_count)
+            retry_count = int(await self.redis.zcard(self.retry_zset_key))
+            try:
+                groups = await self.redis.xinfo_groups(self.stream_key)
+            except ResponseError:
+                return retry_count
+            group = next((item for item in groups if item.get("name") == self.consumer_group), None)
+            if group is None:
+                return int(await self.redis.xlen(self.stream_key)) + retry_count
+            lag = int(group.get("lag") or 0)
+            pending = int(group.get("pending") or 0)
+            return lag + pending + retry_count
         except Exception:
             return 0
 

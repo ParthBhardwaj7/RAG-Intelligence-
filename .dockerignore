@@ -1,0 +1,11 @@
+.venv
+.git
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+data
+.mypy_cache
+.pytest_cache
+.ruff_cache
+**/__pycache__

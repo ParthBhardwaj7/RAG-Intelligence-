@@ -13,6 +13,7 @@ machine. Guarantees:
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
 
@@ -62,7 +63,21 @@ class IngestionWorker:
             depth_task.cancel()
             logger.info("worker_stopped", consumer=self._consumer)
 
+    async def _heartbeat(self) -> None:
+        redis = getattr(self.queue, "redis", None)
+        if redis is None:
+            return
+        try:
+            await redis.set(
+                "worker:heartbeat",
+                json.dumps({"consumer": self._consumer, "ts": time.time()}),
+                ex=30,
+            )
+        except Exception:
+            logger.debug("worker_heartbeat_failed")
+
     async def _tick(self) -> None:
+        await self._heartbeat()
         try:
             # 1. Surface due retries back onto the stream.
             await self.queue.poll_due(now_epoch=time.time())
@@ -127,7 +142,8 @@ class IngestionWorker:
             attempt=attempts,
             reclaimed=reclaimed,
         )
-        outcome = await self.pipeline.execute(document_id)
+        target_version = data.get("target_version")
+        outcome = await self.pipeline.execute(document_id, target_version=target_version)
         duration_ms = (time.perf_counter() - started) * 1000
 
         async with self.session_factory() as session:
@@ -156,6 +172,23 @@ class IngestionWorker:
                 final_status = JobStatus.DEAD
                 await job_repo.mark_status(job.id, final_status, error_message=error_text, attempts=attempts)
                 INGESTION_JOBS.labels(status="dead").inc()
+                # Push permanent failure to Dead-Letter Queue (DLQ)
+                redis = getattr(self.queue, "redis", None)
+                if redis is not None:
+                    try:
+                        await redis.xadd(
+                            "dlq:ingestion",
+                            {
+                                "job_id": f"job_{job_id.hex}",
+                                "document_id": f"doc_{document_id.hex}",
+                                "attempts": str(attempts),
+                                "error": error_text,
+                                "timestamp": str(time.time()),
+                            },
+                            maxlen=5000,
+                        )
+                    except Exception:
+                        pass
                 logger.error(
                     "job_dead",
                     job_id=f"job_{job_id.hex}",
@@ -195,6 +228,7 @@ class IngestionWorker:
         `max_seconds`, mirroring real worker semantics.
         """
         await self.queue.ensure_group()
+        await self._heartbeat()
         processed = 0
         deadline = time.time() + max_seconds
         while time.time() < deadline:

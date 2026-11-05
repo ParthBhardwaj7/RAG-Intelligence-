@@ -30,6 +30,7 @@ class DeterministicEmbeddingProvider(EmbeddingProvider):
         if dimensions < 64:
             raise ValueError("dimensions must be >= 64 to limit collisions")
         self.dimensions = dimensions
+        self.model_name = f"deterministic-hash-{dimensions}"
 
     def _vectorise(self, text: str) -> list[float]:
         vec = [0.0] * self.dimensions

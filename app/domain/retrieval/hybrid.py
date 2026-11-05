@@ -65,7 +65,11 @@ class HybridRetriever(Retriever):
         self.settings = settings
 
     async def retrieve(self, request: RetrievalRequest) -> list[RetrievedChunk]:
-        # Fetch deeper than requested from each leg so fusion has material.
+        fused, _stages = await self.collect(request)
+        return fused
+
+    async def collect(self, request: RetrievalRequest) -> tuple[list[RetrievedChunk], dict[str, list[RetrievedChunk]]]:
+        """Same fusion as `retrieve`, plus the dense, keyword, and fused lists."""
         leg_top_k = max(request.top_k, self.settings.rerank_candidate_count)
         dense_task = self.dense.retrieve(
             RetrievalRequest(
@@ -98,4 +102,5 @@ class HybridRetriever(Retriever):
             k=self.settings.rrf_k,
             weights=[self.settings.dense_weight, self.settings.keyword_weight],
         )
-        return fused[: request.top_k]
+        limited = fused[: request.top_k]
+        return limited, {"dense": dense_hits, "keyword": keyword_hits, "fused": limited}

@@ -6,8 +6,8 @@
   "strategies": {
     "dense": {
       "chunks": 10,
-      "avg_latency_ms": 0.57,
-      "indexing_seconds": 0.021,
+      "avg_latency_ms": 0.25,
+      "indexing_seconds": 0.009,
       "recall@1": 0.5625,
       "recall@5": 0.9375,
       "precision@5": 0.1875,
@@ -16,7 +16,7 @@
       "per_question": [
         {
           "id": "q01",
-          "latency_ms": 1.17,
+          "latency_ms": 0.34,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -40,7 +40,7 @@
         },
         {
           "id": "q02",
-          "latency_ms": 0.7,
+          "latency_ms": 0.32,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -64,7 +64,7 @@
         },
         {
           "id": "q03",
-          "latency_ms": 0.55,
+          "latency_ms": 0.3,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -88,7 +88,7 @@
         },
         {
           "id": "q04",
-          "latency_ms": 0.51,
+          "latency_ms": 0.4,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -112,7 +112,7 @@
         },
         {
           "id": "q05",
-          "latency_ms": 0.52,
+          "latency_ms": 0.3,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -136,7 +136,7 @@
         },
         {
           "id": "q06",
-          "latency_ms": 0.5,
+          "latency_ms": 0.22,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -160,7 +160,7 @@
         },
         {
           "id": "q07",
-          "latency_ms": 0.52,
+          "latency_ms": 0.19,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -184,7 +184,7 @@
         },
         {
           "id": "q08",
-          "latency_ms": 0.49,
+          "latency_ms": 0.2,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -208,7 +208,7 @@
         },
         {
           "id": "q09",
-          "latency_ms": 0.52,
+          "latency_ms": 0.2,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -232,7 +232,7 @@
         },
         {
           "id": "q10",
-          "latency_ms": 0.49,
+          "latency_ms": 0.22,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -256,7 +256,7 @@
         },
         {
           "id": "q11",
-          "latency_ms": 0.51,
+          "latency_ms": 0.22,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -280,7 +280,7 @@
         },
         {
           "id": "q12",
-          "latency_ms": 0.5,
+          "latency_ms": 0.22,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -304,7 +304,7 @@
         },
         {
           "id": "q13",
-          "latency_ms": 0.51,
+          "latency_ms": 0.19,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -328,7 +328,7 @@
         },
         {
           "id": "q14",
-          "latency_ms": 0.56,
+          "latency_ms": 0.22,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -352,7 +352,7 @@
         },
         {
           "id": "q15",
-          "latency_ms": 0.51,
+          "latency_ms": 0.2,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -376,7 +376,7 @@
         },
         {
           "id": "q16",
-          "latency_ms": 0.5,
+          "latency_ms": 0.2,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -402,8 +402,8 @@
     },
     "keyword": {
       "chunks": 10,
-      "avg_latency_ms": 2.74,
-      "indexing_seconds": 0.056,
+      "avg_latency_ms": 0.62,
+      "indexing_seconds": 0.015,
       "recall@1": 0.9375,
       "recall@5": 0.9375,
       "precision@5": 0.1875,
@@ -412,7 +412,7 @@
       "per_question": [
         {
           "id": "q01",
-          "latency_ms": 3.05,
+          "latency_ms": 0.81,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -436,7 +436,7 @@
         },
         {
           "id": "q02",
-          "latency_ms": 2.29,
+          "latency_ms": 0.6,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -460,7 +460,7 @@
         },
         {
           "id": "q03",
-          "latency_ms": 2.17,
+          "latency_ms": 0.56,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -484,7 +484,7 @@
         },
         {
           "id": "q04",
-          "latency_ms": 2.18,
+          "latency_ms": 0.54,
           "hits": 7,
           "recall": {
             "@1": 0.0,
@@ -508,7 +508,7 @@
         },
         {
           "id": "q05",
-          "latency_ms": 2.23,
+          "latency_ms": 0.58,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -532,7 +532,7 @@
         },
         {
           "id": "q06",
-          "latency_ms": 2.15,
+          "latency_ms": 0.57,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -556,7 +556,7 @@
         },
         {
           "id": "q07",
-          "latency_ms": 2.16,
+          "latency_ms": 0.67,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -580,7 +580,7 @@
         },
         {
           "id": "q08",
-          "latency_ms": 2.59,
+          "latency_ms": 0.54,
           "hits": 7,
           "recall": {
             "@1": 1.0,
@@ -604,7 +604,7 @@
         },
         {
           "id": "q09",
-          "latency_ms": 2.29,
+          "latency_ms": 0.59,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -628,7 +628,7 @@
         },
         {
           "id": "q10",
-          "latency_ms": 4.06,
+          "latency_ms": 0.65,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -652,7 +652,7 @@
         },
         {
           "id": "q11",
-          "latency_ms": 3.58,
+          "latency_ms": 0.71,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -676,7 +676,7 @@
         },
         {
           "id": "q12",
-          "latency_ms": 2.41,
+          "latency_ms": 0.63,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -700,7 +700,7 @@
         },
         {
           "id": "q13",
-          "latency_ms": 2.4,
+          "latency_ms": 0.6,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -724,7 +724,7 @@
         },
         {
           "id": "q14",
-          "latency_ms": 2.46,
+          "latency_ms": 0.62,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -748,7 +748,7 @@
         },
         {
           "id": "q15",
-          "latency_ms": 4.05,
+          "latency_ms": 0.64,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -772,7 +772,7 @@
         },
         {
           "id": "q16",
-          "latency_ms": 3.77,
+          "latency_ms": 0.65,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -798,8 +798,8 @@
     },
     "hybrid": {
       "chunks": 10,
-      "avg_latency_ms": 3.53,
-      "indexing_seconds": 0.073,
+      "avg_latency_ms": 1.1,
+      "indexing_seconds": 0.024,
       "recall@1": 0.75,
       "recall@5": 0.9375,
       "precision@5": 0.1875,
@@ -808,7 +808,7 @@
       "per_question": [
         {
           "id": "q01",
-          "latency_ms": 3.97,
+          "latency_ms": 1.27,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -832,7 +832,7 @@
         },
         {
           "id": "q02",
-          "latency_ms": 3.3,
+          "latency_ms": 1.13,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -856,7 +856,7 @@
         },
         {
           "id": "q03",
-          "latency_ms": 3.15,
+          "latency_ms": 0.98,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -880,7 +880,7 @@
         },
         {
           "id": "q04",
-          "latency_ms": 3.2,
+          "latency_ms": 1.17,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -904,7 +904,7 @@
         },
         {
           "id": "q05",
-          "latency_ms": 6.54,
+          "latency_ms": 1.05,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -928,7 +928,7 @@
         },
         {
           "id": "q06",
-          "latency_ms": 4.19,
+          "latency_ms": 1.01,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -952,7 +952,7 @@
         },
         {
           "id": "q07",
-          "latency_ms": 3.22,
+          "latency_ms": 0.94,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -976,7 +976,7 @@
         },
         {
           "id": "q08",
-          "latency_ms": 3.07,
+          "latency_ms": 1.35,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1000,7 +1000,7 @@
         },
         {
           "id": "q09",
-          "latency_ms": 3.41,
+          "latency_ms": 0.99,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1024,7 +1024,7 @@
         },
         {
           "id": "q10",
-          "latency_ms": 3.33,
+          "latency_ms": 0.94,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1048,7 +1048,7 @@
         },
         {
           "id": "q11",
-          "latency_ms": 3.23,
+          "latency_ms": 1.11,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1072,7 +1072,7 @@
         },
         {
           "id": "q12",
-          "latency_ms": 3.07,
+          "latency_ms": 0.86,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1096,7 +1096,7 @@
         },
         {
           "id": "q13",
-          "latency_ms": 3.08,
+          "latency_ms": 0.84,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1120,7 +1120,7 @@
         },
         {
           "id": "q14",
-          "latency_ms": 3.45,
+          "latency_ms": 1.6,
           "hits": 10,
           "recall": {
             "@1": 0.0,
@@ -1144,7 +1144,7 @@
         },
         {
           "id": "q15",
-          "latency_ms": 3.18,
+          "latency_ms": 1.36,
           "hits": 10,
           "recall": {
             "@1": 1.0,
@@ -1168,7 +1168,7 @@
         },
         {
           "id": "q16",
-          "latency_ms": 3.16,
+          "latency_ms": 1.03,
           "hits": 10,
           "recall": {
             "@1": 1.0,

@@ -7,6 +7,7 @@ serialization.
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from typing import Any
@@ -23,6 +24,9 @@ _REDACTED_KEYS = {
     "secret",
     "jwt_secret",
     "openai_api_key",
+    "groq_api_key",
+    "langfuse_secret_key",
+    "langfuse_public_key",
     "cookie",
     "set-cookie",
 }
@@ -50,9 +54,7 @@ def configure_logging(level: str = "INFO", *, json_output: bool = True) -> None:
 
     renderer: structlog.typing.Processor
     if json_output:
-        renderer = structlog.processors.JSONRenderer(
-            serializer=lambda *a, **kw: __import__("json").dumps(*a, **kw, default=str)
-        )
+        renderer = structlog.processors.JSONRenderer(serializer=_json_dumps)
     else:
         renderer = structlog.dev.ConsoleRenderer()
 
@@ -83,6 +85,12 @@ def configure_logging(level: str = "INFO", *, json_output: bool = True) -> None:
     for name in ("uvicorn.access", "uvicorn.error", "uvicorn", "httpx", "chromadb", "openai"):
         logging.getLogger(name).handlers.clear()
         logging.getLogger(name).propagate = True
+
+
+def _json_dumps(payload: Any, **kwargs: Any) -> str:
+    """Serialize logs without colliding with structlog's own default= argument."""
+    kwargs.setdefault("default", str)
+    return json.dumps(payload, **kwargs)
 
 
 def get_logger(name: str) -> structlog.stdlib.BoundLogger:

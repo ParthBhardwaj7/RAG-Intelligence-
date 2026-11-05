@@ -67,6 +67,7 @@ class User(Base):
     # bcrypt digest; never stores the plaintext password.
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    is_superuser: Mapped[bool] = mapped_column(default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -98,6 +99,8 @@ class Document(Base):
     )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    staging_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -158,6 +161,7 @@ class Chunk(Base):
     )
     page_number: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    doc_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     # sha256 of the chunk text; enables embedding reuse / dedupe.
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -170,7 +174,8 @@ class Chunk(Base):
     document: Mapped[Document] = relationship(back_populates="chunks")
 
     __table_args__ = (
-        UniqueConstraint("document_id", "chunk_index", name="uq_chunks_document_index"),
+        UniqueConstraint("document_id", "chunk_index", "doc_version", name="uq_chunks_document_index_version"),
+        Index("ix_chunks_document_version", "document_id", "doc_version"),
         Index("ix_chunks_document_page", "document_id", "page_number"),
     )
 

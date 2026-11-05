@@ -102,8 +102,13 @@ def build_container(settings: Settings | None = None, *, redis_client: Redis | N
     from app.infrastructure.embeddings.factory import build_embedding_provider
     from app.infrastructure.llm.factory import build_llm_provider
 
-    embedding_provider = build_embedding_provider(settings.openai)
-    llm = build_llm_provider(settings.openai)
+    embedding_provider = build_embedding_provider(settings)
+    llm = build_llm_provider(settings)
+    if hasattr(vector_store, "set_embedding_identity"):
+        vector_store.set_embedding_identity(
+            embedding_provider.model_name,
+            int(getattr(embedding_provider, "dimensions", 0) or 0),
+        )
 
     # Queue
     from app.infrastructure.queue.redis_stream_queue import RedisStreamQueue
@@ -123,13 +128,9 @@ def build_container(settings: Settings | None = None, *, redis_client: Redis | N
 
     dense = DenseRetriever(vector_store, embedding_provider)
     keyword = KeywordRetriever(make_db_chunk_source(session_factory))
-    retriever: object
-    if settings.retrieval.strategy == "dense":
-        retriever = dense
-    elif settings.retrieval.strategy == "keyword":
-        retriever = keyword
-    else:
-        retriever = HybridRetriever(dense, keyword, settings.retrieval)
+    hybrid = HybridRetriever(dense, keyword, settings.retrieval)
+    retrievers = {"dense": dense, "keyword": keyword, "hybrid": hybrid}
+    retriever = retrievers[settings.retrieval.strategy]
     reranker = LLMReranker(llm) if settings.retrieval.enable_reranker else NoopReranker()
 
     # Caches + tracing + rate limiting
@@ -147,6 +148,8 @@ def build_container(settings: Settings | None = None, *, redis_client: Redis | N
         llm=llm,
         cache=query_cache,
         retrieval_settings=settings.retrieval,
+        retrievers=retrievers,
+        embedding_model=embedding_provider.model_name,
     )
 
     # Application services

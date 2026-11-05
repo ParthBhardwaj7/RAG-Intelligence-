@@ -41,10 +41,31 @@ class VectorStore(ABC):
         *,
         top_k: int = 10,
         document_ids: list[str] | None = None,
+        doc_version: int | None = None,
+        document_versions: dict[str, int] | None = None,
     ) -> list[ScoredChunk]: ...
 
     @abstractmethod
     async def delete_document(self, namespace: str, document_id: str) -> int: ...
+
+    @abstractmethod
+    async def delete_older_versions(self, namespace: str, document_id: str, keep_version: int) -> int:
+        """Blue/Green vector cleanup: prune chunks of older versions, keeping `keep_version` intact."""
+        ...
+
+    @abstractmethod
+    async def get_document_chunks(
+        self, namespace: str, document_id: str, doc_version: int | None = None
+    ) -> list[dict]:
+        """Fetch chunk metadata and IDs belonging specifically to document_id (and optional doc_version)."""
+        ...
+
+    @abstractmethod
+    async def count_document_chunks(
+        self, namespace: str, document_id: str, doc_version: int | None = None
+    ) -> int:
+        """Count vectors indexed for a specific document (and optional doc_version), isolated from other docs."""
+        ...
 
     @abstractmethod
     async def count(self, namespace: str) -> int: ...

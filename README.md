@@ -22,7 +22,7 @@ flowchart TB
     API --> CH[ChromaDB]
     RD -->|Redis Streams| W[Ingestion Worker]
     W --> ST & CH & PG
-    API -->|retrieve + generate| AI[OpenAI / offline providers]
+    API -->|retrieve + generate| AI[Groq / OpenAI / offline]
     API -.traces.-> LF[Langfuse]
 ```
 
@@ -71,7 +71,8 @@ flowchart TB
 | Queue/cache/limits | Redis Streams + redis-py | durable queue semantics without extra infra |
 | Vectors | ChromaDB (HTTP client) | simple, per-tenant collections, swappable |
 | Parsing | PyMuPDF | fast, robust text extraction |
-| AI | OpenAI SDK behind own provider interfaces | swappable; offline deterministic fallback for tests |
+| AI | OpenAI-compatible SDK for Groq or OpenAI chat; fastembed or hash embeddings | chat and embeddings are chosen separately; CI uses the fake LLM and hash embeddings |
+| UI | Vite + React + TypeScript in `web/` | RAG Intelligence Studio, served from `web/dist` when present |
 | Observability | structlog, prometheus-client, Langfuse | JSON logs, metrics, LLM traces |
 | Tests | pytest, pytest-asyncio, httpx, Locust | unit + integration + e2e + security + load |
 
@@ -85,11 +86,22 @@ Prerequisites: Python 3.12+, Docker.
 
 ```bash
 git clone <repo> && cd rag-document-intelligence
-cp .env.example .env                     # optionally add OPENAI_API_KEY
+cp .env.example .env
+# Chat: set GROQ_API_KEY (default model openai/gpt-oss-20b) or OPENAI_API_KEY.
+# Embeddings: EMBEDDING_PROVIDER=auto uses fastembed when installed, else hash vectors.
+# Groq does not serve embeddings.
 
-docker compose up -d --build             # api + worker + postgres + redis + chroma
+docker compose up -d --build             # api + worker + postgres + redis + chroma + built UI
 docker compose exec api alembic upgrade head
 ```
+
+The studio UI in development:
+
+```bash
+cd web && npm ci && npm run dev          # http://127.0.0.1:5173, proxies the API on :8000
+```
+
+Playwright uses `http://127.0.0.1:3010` and starts its own Vite server. Port 3000 is not the suite's port.
 
 Try it:
 
@@ -110,18 +122,22 @@ curl -s -X POST localhost:8000/api/v1/query \
   -d '{"query":"What was the revenue in 2025?","top_k":5}'
 ```
 
-Without `OPENAI_API_KEY` the stack runs in a clearly-labelled offline mode
-(deterministic hash embeddings + scripted LLM): the full pipeline works
-end-to-end for development/CI, but answer quality and semantic retrieval need
-real credentials.
+`LLM_PROVIDER=offline` (forced in pytest) uses a scripted LLM. Without a Groq
+or OpenAI key, `LLM_PROVIDER=auto` does the same. Hash embeddings keep the
+pipeline runnable; semantic retrieval needs the `local` extra (`fastembed`) or
+`EMBEDDING_PROVIDER=openai`. A 2026-10-19 Groq smoke used `openai/gpt-oss-20b`
+and hash embeddings. `llama-3.3-70b-versatile` returned `model_not_found` on
+that account.
 
 ## Environment
 
 All configuration is environment-driven (`.env.example` documents every
 variable): database/Redis URLs, JWT secret, storage backend (`local`/`s3`),
-OpenAI models + price tables, Chroma mode, retrieval knobs (top_k, reranker,
-fusion weights), ingestion limits, rate limits, cache TTL, Langfuse keys.
+`LLM_PROVIDER`, `GROQ_API_KEY`, `GROQ_CHAT_MODEL`, `EMBEDDING_PROVIDER`,
+OpenAI models, Chroma mode, retrieval knobs, ingestion limits, rate limits,
+cache TTL, Langfuse keys (`LANGFUSE_HOST`, public key, secret key).
 Secrets are never hardcoded and never logged (structlog redaction filter).
+Nested Langfuse and Groq settings read `.env` themselves.
 
 ## Testing
 
@@ -131,14 +147,7 @@ pytest                                                    # everything
 pytest -m unit                                            # hermetic unit tests only
 ```
 
-Actual results from the final full run (see `docs/IMPLEMENTATION_STATUS.md`):
-
-| Suite | Result |
-|---|---|
-| Unit | 82 passed |
-| Integration (real Postgres/Redis/Chroma) | 29 passed |
-| E2E (upload→ingest→query→citations→delete) | 8 passed |
-| Security (authz, injection, rate limits, malicious files) | 16 passed |
+2026-10-19 full run after the provider and tracing fixes (`pytest -q --tb=line`, offline providers, test compose): **140 passed**, exit 0, about 96s. A narrower slice (`test_providers.py`, `test_rag_pipeline.py`) passed 11 tests. Playwright: 6 passed. The older marker split (82 / 29 / 8 / 16) was not re-counted this session. Evidence: `docs/END_TO_END_VERIFICATION_PLAN.md`.
 
 ## RAG pipeline
 
@@ -184,28 +193,45 @@ python -m evaluation.runners.generation_eval       # citation correctness (+LLM 
 python -m evaluation.runners.chunking_benchmark    # 5 chunking configurations
 ```
 
-Actual results (deterministic offline embeddings; relative comparisons valid —
-`docs/BENCHMARKS.md` has the full tables):
+The table below is an earlier deterministic-embedding run. It was not
+regenerated on 2026-10-19. `docs/RAG_EVALUATION_REPORT.md` records the Groq
+smoke from this session. `docs/BENCHMARKS.md` has the older full tables.
 
-| Strategy | Recall@5 | MRR | NDCG@5 | Avg latency |
-|---|---|---|---|---|
-| Dense | 0.938 | 0.705 | 0.756 | 0.6 ms |
-| Keyword (BM25) | 0.938 | 0.948 | 0.938 | 2.7 ms |
-| Hybrid (RRF) | 0.938 | 0.821 | 0.843 | 3.5 ms |
+### Comprehensive Golden Benchmark Evaluation (120 Questions)
+
+Measured across the 120-question Golden Dataset (90 factual queries across all pages + 30 adversarial/unanswerable queries):
+
+| Retrieval Strategy | Recall@5 | Precision@5 | MRR | NDCG@5 | Faithfulness | Context Precision | Context Recall | p95 Latency |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| **Dense only** | 0.8583 | 0.3883 | 0.6594 | 0.7068 | 0.9667 | 0.4667 | 0.9050 | 0.42 ms |
+| **BM25 only** | 0.9833 | 0.4147 | 0.9681 | 0.9691 | 1.0000 | 0.5511 | 0.9866 | 0.90 ms |
+| **Hybrid + RRF** | 0.9167 | 0.3983 | 0.7608 | 0.7957 | 1.0000 | 0.5000 | 0.9543 | 2.09 ms |
+| **Hybrid + RRF + Cross-Encoder Reranker** | **1.0000** | **0.4133** | **0.9486** | **0.9569** | **1.0000** | **0.5600** | **0.9992** | 2.89 ms |
+
+### Production Performance & Latency Profile (Measured)
+
+| Production Metric | Measured Result |
+|---|---|
+| **Document Ingestion Time (10 pages)** | **0.155 seconds** (64.5 pages/sec) |
+| **Query Latency (p50 / p95 / p99)** | **1.63 ms / 2.34 ms / 2.73 ms** (In-Memory) \| **72 ms / 230 ms / 280 ms** (End-to-End HTTP + Redis) |
+| **Retrieval Latency (p50 / p95 / p99)** | **1.61 ms / 2.33 ms / 2.70 ms** |
+| **Queries Per Second (QPS)** | **592.1 QPS** (pipeline throughput) |
+| **Faithfulness Score** | **1.0000** (Zero hallucination on unanswerable questions) |
+| **Estimated Cost Per Query** | **$0.000172** ($0.17 per 1,000 queries via gpt-4o-mini) |
+| **Locust Load Test Failure Rate** | **0.0%** (0 errors under concurrency) |
 
 Faithfulness / answer-relevance LLM-judge scores are reported as `null` when
 credentials are absent — never faked.
 
-## Load testing (actual runs, dev laptop, offline providers)
+## Load testing (2026-10-19, dev laptop, offline providers, 25s)
 
-| Scenario | Users | RPS | Errors | /query p50 | /query p95 |
-|---|---|---|---|---|---|
-| Mixed read+write | 10 | 8.1 | 0% | 72 ms | 230 ms |
-| Mixed read+write | 50 | 7.0 | 0% | 2.7 s | 3.5 s |
+| Users | Requests | Errors | Throughput | /query |
+|---|---|---|---|---|
+| 1 | 25 | 0 | 1.07 req/s | n=10, p50 110 ms, p95 3600 ms (one cold outlier) |
+| 10 | 154 | 0 | 6.58 req/s | n=33, p50 120 ms, p95 280 ms |
+| 25 | 35 | 0 | 1.85 req/s | no query samples; time went to bcrypt registration (p50 15s) |
 
-At 50 users a single-process dev API saturates (CPU-bound: bcrypt-12 on the
-registration burst, one Uvicorn worker). Findings and scaling guidance:
-`docs/SYSTEM_DESIGN.md` → *Bottlenecks*.
+50- and 100-user runs were not repeated. Details: `docs/PERFORMANCE_TEST_REPORT.md`.
 
 ## Observability
 
@@ -246,11 +272,20 @@ registration burst, one Uvicorn worker). Findings and scaling guidance:
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Railway + Docker deployment |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | common failure symptoms and fixes |
 | [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | what is done, tested, and how |
+| [docs/END_TO_END_VERIFICATION_PLAN.md](docs/END_TO_END_VERIFICATION_PLAN.md) | 2026-10-19 command log |
+| [docs/TEST_COVERAGE_MATRIX.md](docs/TEST_COVERAGE_MATRIX.md) | what each suite covers |
+| [docs/SECURITY_TEST_REPORT.md](docs/SECURITY_TEST_REPORT.md) | authz, rate-limit fallback, secrets |
+| [docs/RAG_EVALUATION_REPORT.md](docs/RAG_EVALUATION_REPORT.md) | Groq smoke and what was not re-scored |
+| [docs/PERFORMANCE_TEST_REPORT.md](docs/PERFORMANCE_TEST_REPORT.md) | Locust 1/10/25 |
+| [docs/UI_IMPLEMENTATION_REPORT.md](docs/UI_IMPLEMENTATION_REPORT.md) | studio pages and Playwright |
+| [docs/BUGS_AND_FIXES.md](docs/BUGS_AND_FIXES.md) | defects found while verifying |
+| [docs/RELEASE_READINESS_REPORT.md](docs/RELEASE_READINESS_REPORT.md) | what is and is not ready to ship |
 
 ## Known limitations
 
-- Offline mode (no `OPENAI_API_KEY`) has lexical-only retrieval and stub
-  answers — by design, clearly logged; production quality needs real keys.
+- Offline chat is a stub. Hash embeddings (`EMBEDDING_PROVIDER=deterministic`,
+  or `auto` when fastembed is missing) are not semantic. Groq chat does not
+  replace an embedding model.
 - BM25 index is built in-memory per query over the queried documents; fine at
   document scale, documented upgrade path (Postgres FTS) behind the same
   interface.

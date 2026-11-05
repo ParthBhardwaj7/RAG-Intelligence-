@@ -89,6 +89,42 @@ class StorageSettings(BaseSettings):
     s3_force_path_style: bool = True
 
 
+class GroqSettings(BaseSettings):
+    """Groq chat (OpenAI-compatible). Groq does not serve embeddings."""
+
+    model_config = SettingsConfigDict(env_prefix="GROQ_", env_file=".env", extra="ignore")
+
+    api_key: str | None = None
+    base_url: str = "https://api.groq.com/openai/v1"
+    chat_model: str = "openai/gpt-oss-20b"
+    timeout_seconds: float = 60.0
+    # USD per 1M tokens (input, output). Estimates, not invoices.
+    chat_price_per_mtoken: dict[str, tuple[float, float]] = {
+        "openai/gpt-oss-20b": (0.10, 0.50),
+        "openai/gpt-oss-120b": (0.15, 0.75),
+        "llama-3.3-70b-versatile": (0.59, 0.79),
+        "llama-3.1-8b-instant": (0.05, 0.08),
+    }
+
+
+class LLMSelectionSettings(BaseSettings):
+    """Which chat backend to use. Independent of the embedding backend."""
+
+    model_config = SettingsConfigDict(env_prefix="LLM_", env_file=".env", extra="ignore")
+
+    provider: Literal["auto", "groq", "openai", "offline"] = "auto"
+
+
+class EmbeddingSelectionSettings(BaseSettings):
+    """Which embedding backend to use. Independent of the chat backend."""
+
+    model_config = SettingsConfigDict(env_prefix="EMBEDDING_", env_file=".env", extra="ignore")
+
+    provider: Literal["auto", "local", "openai", "deterministic"] = "auto"
+    local_model: str = "BAAI/bge-small-en-v1.5"
+    local_dimensions: int = 384
+
+
 class OpenAISettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="OPENAI_")
 
@@ -127,6 +163,9 @@ class ChromaSettings(BaseSettings):
     collection_prefix: str = "rag_docs"
     # Distance threshold mapped from cosine distance; lower distance = more similar.
     max_distance: float = 0.55
+    # Short hash of embedding model + dimension. Set at boot so a 384-d index
+    # never shares a collection with a 1536-d index. Empty keeps the legacy name.
+    embedding_fingerprint: str = ""
 
 
 class RetrievalSettings(BaseSettings):
@@ -185,7 +224,7 @@ class CacheSettings(BaseSettings):
 
 
 class LangfuseSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="LANGFUSE_")
+    model_config = SettingsConfigDict(env_prefix="LANGFUSE_", env_file=".env", extra="ignore")
 
     public_key: str | None = None
     secret_key: str | None = None
@@ -205,6 +244,9 @@ class Settings(BaseSettings):
     auth: AuthSettings = Field(default_factory=AuthSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
+    groq: GroqSettings = Field(default_factory=GroqSettings)
+    llm: LLMSelectionSettings = Field(default_factory=LLMSelectionSettings)
+    embedding: EmbeddingSelectionSettings = Field(default_factory=EmbeddingSelectionSettings)
     chroma: ChromaSettings = Field(default_factory=ChromaSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     ingest: IngestionSettings = Field(default_factory=IngestionSettings)

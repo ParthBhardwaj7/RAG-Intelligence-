@@ -63,6 +63,7 @@ class OpenAIChatProvider(LLMProvider):
         except APIStatusError as exc:
             if exc.status_code == 429:
                 logger.warning("llm_rate_limited", model=self.settings.chat_model)
+                raise exc
             raise LLMError("LLM request failed", safe_detail="The language model rejected the request") from exc
 
     async def generate(
@@ -74,7 +75,10 @@ class OpenAIChatProvider(LLMProvider):
         timeout_seconds: float | None = None,
     ) -> LLMResult:
         start = time.perf_counter()
-        response = await self._create(messages, temperature=temperature, max_tokens=max_tokens)
+        try:
+            response = await self._create(messages, temperature=temperature, max_tokens=max_tokens)
+        except APIStatusError as exc:
+            raise LLMError("LLM request failed", safe_detail="The language model rejected the request") from exc
         latency_ms = (time.perf_counter() - start) * 1000
         LLM_LATENCY.labels(model=self.settings.chat_model).observe(latency_ms / 1000)
 

@@ -104,7 +104,33 @@ def create_app() -> FastAPI:
     from app.api.v1.health import router as health_router
 
     app.include_router(health_router)  # /health, /ready, /metrics at root
+    _mount_studio(app)
     return app
+
+
+def _mount_studio(app: FastAPI) -> None:
+    """Serve the built studio from the API origin when web/dist exists."""
+    from pathlib import Path
+
+    from fastapi import HTTPException
+    from fastapi.responses import FileResponse
+    from fastapi.staticfiles import StaticFiles
+
+    dist = Path(__file__).resolve().parents[1] / "web" / "dist"
+    if not dist.is_dir():
+        return
+    assets = dist / "assets"
+    if assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets), name="studio-assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def studio_spa(full_path: str) -> FileResponse:
+        if full_path.startswith("api/") or full_path in {"health", "ready", "metrics", "docs", "redoc", "openapi.json"}:
+            raise HTTPException(status_code=404)
+        candidate = (dist / full_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(dist.resolve()):
+            return FileResponse(candidate)
+        return FileResponse(dist / "index.html")
 
 
 app = create_app()

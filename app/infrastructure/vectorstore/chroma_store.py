@@ -19,6 +19,7 @@ import structlog
 
 from app.core.config import ChromaSettings
 from app.core.exceptions import VectorStoreError
+from app.infrastructure.embeddings.identity import embedding_fingerprint
 from app.infrastructure.vectorstore.base import ScoredChunk, VectorRecord, VectorStore
 
 logger = structlog.stdlib.get_logger("vectorstore.chroma")
@@ -33,6 +34,7 @@ class ChromaVectorStore(VectorStore):
         # Client creation is deferred: Chroma's HttpClient connects eagerly, and
         # the API must boot (degraded) even while Chroma is down.
         self._client: Any | None = client
+        self._fingerprint = settings.embedding_fingerprint
 
     @classmethod
     def from_settings(cls, settings: ChromaSettings) -> ChromaVectorStore:
@@ -54,10 +56,17 @@ class ChromaVectorStore(VectorStore):
         self._connected = True
         return client
 
+    def set_embedding_identity(self, model_name: str, dimensions: int) -> None:
+        """Separate collections per embedding model and dimension."""
+        self._fingerprint = embedding_fingerprint(model_name, dimensions)
+
     def _namespace_collection_name(self, namespace: str) -> str:
         if not _SAFE_NS.match(namespace):
             raise VectorStoreError("Invalid namespace", safe_detail="Invalid tenant namespace")
-        return f"{self.settings.collection_prefix}_{namespace}"
+        base = f"{self.settings.collection_prefix}_{namespace}"
+        if self._fingerprint:
+            return f"{base}_{self._fingerprint}"
+        return base
 
     async def _get_collection(self, namespace: str) -> Any:
         name = self._namespace_collection_name(namespace)
@@ -122,6 +131,8 @@ class ChromaVectorStore(VectorStore):
         *,
         top_k: int = 10,
         document_ids: list[str] | None = None,
+        doc_version: int | None = None,
+        document_versions: dict[str, int] | None = None,
     ) -> list[ScoredChunk]:
         collection = await self._get_collection(namespace)
         where: dict | None = None
@@ -131,7 +142,7 @@ class ChromaVectorStore(VectorStore):
         def _query() -> Any:
             return collection.query(
                 query_embeddings=[query_vector],
-                n_results=min(top_k, collection.count() or 1),
+                n_results=min(top_k * 2 if (doc_version or document_versions) else top_k, collection.count() or 1),
                 where=where,
                 include=["documents", "metadatas", "distances"],
             )
@@ -150,12 +161,25 @@ class ChromaVectorStore(VectorStore):
         dists = raw.get("distances", [[]])[0]
         results: list[ScoredChunk] = []
         for chunk_id, text, meta, dist in zip(ids, docs, metas, dists, strict=False):
+            meta_dict = dict(meta or {})
+            chunk_doc_id = str(meta_dict.get("document_id", ""))
+            chunk_version = int(meta_dict.get("doc_version", 1))
+
+            # Version isolation: enforce active_version boundary
+            if doc_version is not None and chunk_version != doc_version:
+                continue
+            if document_versions and chunk_doc_id in document_versions:
+                if chunk_version != document_versions[chunk_doc_id]:
+                    continue
+
             similarity = 1.0 - float(dist)
             results.append(
                 ScoredChunk(
-                    id=chunk_id, text=text or "", score=similarity, distance=float(dist), metadata=dict(meta or {})
+                    id=chunk_id, text=text or "", score=similarity, distance=float(dist), metadata=meta_dict
                 )
             )
+            if len(results) >= top_k:
+                break
         return results
 
     async def delete_document(self, namespace: str, document_id: str) -> int:
@@ -172,6 +196,67 @@ class ChromaVectorStore(VectorStore):
             raise VectorStoreError("Failed to delete document vectors") from exc
         after = collection.count()
         return max(0, before - after)
+
+    async def delete_older_versions(self, namespace: str, document_id: str, keep_version: int) -> int:
+        """Blue/Green vector cleanup: prune chunks of older versions, keeping `keep_version` intact."""
+        collection = await self._get_collection(namespace)
+        before = collection.count()
+
+        def _delete() -> None:
+            data = collection.get(where={"document_id": document_id}, include=["metadatas"])
+            ids_to_delete = []
+            for item_id, meta in zip(data.get("ids", []), data.get("metadatas", []), strict=False):
+                item_version = int((meta or {}).get("doc_version", 1))
+                if item_version < keep_version:
+                    ids_to_delete.append(item_id)
+            if ids_to_delete:
+                collection.delete(ids=ids_to_delete)
+
+        try:
+            await asyncio.to_thread(_delete)
+        except Exception as exc:
+            logger.error("chroma_delete_older_versions_failed", error=exc.__class__.__name__)
+            raise VectorStoreError("Failed to prune old versions") from exc
+        after = collection.count()
+        return max(0, before - after)
+
+    async def get_document_chunks(
+        self, namespace: str, document_id: str, doc_version: int | None = None
+    ) -> list[dict]:
+        """Fetch chunk metadata and IDs belonging specifically to document_id (and optional doc_version)."""
+        collection = await self._get_collection(namespace)
+
+        def _get() -> list[dict]:
+            where = {"document_id": document_id}
+            data = collection.get(where=where, include=["metadatas", "documents"])
+            items: list[dict] = []
+            ids = data.get("ids", [])
+            metas = data.get("metadatas", [])
+            docs = data.get("documents", [])
+            for i, chunk_id in enumerate(ids):
+                meta = metas[i] if i < len(metas) else {}
+                item_version = int((meta or {}).get("doc_version", 1))
+                if doc_version is not None and item_version != doc_version:
+                    continue
+                items.append({
+                    "id": chunk_id,
+                    "metadata": meta,
+                    "text": docs[i] if i < len(docs) else "",
+                })
+            return items
+
+        try:
+            return await asyncio.to_thread(_get)
+        except Exception as exc:
+            logger.error("chroma_get_document_chunks_failed", error=exc.__class__.__name__)
+            return []
+
+    async def count_document_chunks(
+        self, namespace: str, document_id: str, doc_version: int | None = None
+    ) -> int:
+        """Count vectors indexed specifically for document_id (isolated from other docs)."""
+        chunks = await self.get_document_chunks(namespace, document_id, doc_version=doc_version)
+        return len(chunks)
 
     async def count(self, namespace: str) -> int:
         collection = await self._get_collection(namespace)

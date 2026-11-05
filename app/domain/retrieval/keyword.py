@@ -53,7 +53,7 @@ async def load_chunks_from_db(session: AsyncSession, document_ids: list[str]) ->
     return [
         LoadedChunk(
             chunk_id=row.public_id,
-            document_id=row.document.public_id if row.document else f"doc_{row.document_id.hex}",
+            document_id=f"doc_{row.document_id.hex}",
             page_number=row.page_number,
             chunk_index=row.chunk_index,
             content=row.content,

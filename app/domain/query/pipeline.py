@@ -41,6 +41,9 @@ class PipelineRequest:
     document_ids: list[str] | None = None
     document_hashes: list[str] | None = None  # for cache versioning
     min_similarity: float = 0.0
+    strategy: str | None = None
+    rerank: bool | None = None
+    embedding_model: str = ""
 
 
 @dataclass(slots=True)
@@ -51,6 +54,7 @@ class PipelineResponse:
     citations: CitationResult | None = None
     cache_hit: bool = False
     trace_id: str | None = None
+    stages: dict[str, list[dict[str, Any]]] | None = None
 
 
 class RAGPipeline:
@@ -63,6 +67,8 @@ class RAGPipeline:
         cache: QueryCache,
         retrieval_settings: RetrievalSettings,
         max_context_chars: int = 12000,
+        retrievers: dict[str, Retriever] | None = None,
+        embedding_model: str = "",
     ) -> None:
         self.retriever = retriever
         self.reranker = reranker
@@ -70,12 +76,18 @@ class RAGPipeline:
         self.cache = cache
         self.settings = retrieval_settings
         self.max_context_chars = max_context_chars
+        self.retrievers = retrievers or {}
+        self.embedding_model = embedding_model
 
     async def run(
         self, request: PipelineRequest, *, trace: LangfuseTrace | _NoopTrace | None = None
     ) -> PipelineResponse:
         started = time.perf_counter()
         top_k = min(request.top_k, self.settings.max_top_k) if request.top_k else self.settings.default_top_k
+        strategy = request.strategy or self.settings.strategy
+        enable_rerank = self.settings.enable_reranker if request.rerank is None else request.rerank
+        effective = self.settings.model_copy(update={"strategy": strategy, "enable_reranker": enable_rerank})
+        retriever = self.retrievers.get(strategy, self.retriever)
 
         # ---- 1. Cache lookup -------------------------------------------------
         cache_key = None
@@ -85,8 +97,9 @@ class RAGPipeline:
                 query=request.query,
                 document_ids=request.document_ids or [],
                 document_hashes=request.document_hashes,
-                retrieval=self.settings,
+                retrieval=effective,
                 model=self.llm.model_name,
+                embedding_model=request.embedding_model or self.embedding_model,
             )
             cached = await self.cache.get(cache_key)
             if cached is not None:
@@ -112,22 +125,22 @@ class RAGPipeline:
 
         # ---- 2. Retrieval ----------------------------------------------------
         retrieval_started = time.perf_counter()
-        candidates = await self.retriever.retrieve(
-            RetrievalRequest(
-                namespace=request.namespace,
-                query=request.query,
-                top_k=self.settings.candidate_multiplier * top_k if self.settings.enable_reranker else top_k,
-                document_ids=request.document_ids,
-                min_similarity=request.min_similarity or self.settings.min_similarity,
-            )
+        retrieval_request = RetrievalRequest(
+            namespace=request.namespace,
+            query=request.query,
+            top_k=self.settings.candidate_multiplier * top_k if enable_rerank else top_k,
+            document_ids=request.document_ids,
+            min_similarity=request.min_similarity or self.settings.min_similarity,
         )
+        stages = await self._retrieve(retriever, retrieval_request)
+        candidates = stages.pop("_selected")
         retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
-        RETRIEVAL_LATENCY.labels(strategy=self.retriever.name).observe(retrieval_ms / 1000)
+        RETRIEVAL_LATENCY.labels(strategy=getattr(retriever, "name", strategy)).observe(retrieval_ms / 1000)
         if trace:
             with trace.observation("retrieval") as span:
                 span.update(
                     metadata={
-                        "strategy": self.retriever.name,
+                        "strategy": getattr(retriever, "name", strategy),
                         "candidate_count": len(candidates),
                         "latency_ms": round(retrieval_ms, 2),
                         "document_ids": request.document_ids,
@@ -138,7 +151,7 @@ class RAGPipeline:
         # ---- 3. Reranking ----------------------------------------------------
         reranked: list[RetrievedChunk] = candidates
         rerank_ms = 0.0
-        if self.settings.enable_reranker and candidates:
+        if enable_rerank and candidates:
             rerank_started = time.perf_counter()
             reranked = await self.reranker.rerank(
                 request.query,
@@ -218,7 +231,8 @@ class RAGPipeline:
 
         # ---- 6. Citation validation -----------------------------------------
         citation_result = extract_citations(result.text, built.used_chunks)
-        answer = strip_unresolved_markers(result.text, len(built.used_chunks))
+        raw_grounded = citation_result.grounded_answer if citation_result.grounded_answer else result.text
+        answer = strip_unresolved_markers(raw_grounded, len(built.used_chunks))
         total_ms = (time.perf_counter() - started) * 1000
 
         response = PipelineResponse(
@@ -241,6 +255,7 @@ class RAGPipeline:
             ),
             citations=citation_result,
             trace_id=trace.trace_id if trace else None,
+            stages=dict(stages) if stages else None,
         )
 
         # ---- 7. Persist to cache --------------------------------------------
@@ -294,6 +309,83 @@ class RAGPipeline:
         }
         meta.update(extra)
         return meta
+
+    async def inspect(self, request: PipelineRequest) -> PipelineResponse:
+        """Run retrieval, fusion, and rerank without generation or caching.
+
+        Uses the same retriever implementations as `run`.
+        """
+        started = time.perf_counter()
+        top_k = min(request.top_k, self.settings.max_top_k) if request.top_k else self.settings.default_top_k
+        strategy = request.strategy or self.settings.strategy
+        enable_rerank = self.settings.enable_reranker if request.rerank is None else request.rerank
+        retriever = self.retrievers.get(strategy, self.retriever)
+        retrieval_request = RetrievalRequest(
+            namespace=request.namespace,
+            query=request.query,
+            top_k=self.settings.candidate_multiplier * top_k if enable_rerank else top_k,
+            document_ids=request.document_ids,
+            min_similarity=request.min_similarity or self.settings.min_similarity,
+        )
+        stages = await self._retrieve(retriever, retrieval_request)
+        candidates = stages.pop("_selected")
+        reranked = candidates
+        if enable_rerank and candidates:
+            reranked = await self.reranker.rerank(
+                request.query,
+                candidates[: self.settings.rerank_candidate_count],
+                top_n=self.settings.final_context_count,
+            )
+        stages["reranked"] = [_chunk_view(chunk) for chunk in reranked]
+        if reranked:
+            built = build_context(request.query, reranked, max_context_chars=self.max_context_chars)
+            stages["context"] = [_chunk_view(chunk) for chunk in built.used_chunks]
+        else:
+            stages["context"] = []
+        elapsed = (time.perf_counter() - started) * 1000
+        return PipelineResponse(
+            answer="",
+            sources=[],
+            metadata=self._metadata(
+                elapsed,
+                elapsed,
+                0.0,
+                len(candidates),
+                len(reranked),
+                self.llm.model_name,
+                input_tokens=0,
+                output_tokens=0,
+                cost=0.0,
+                cache_hit=False,
+                strategy=strategy,
+                rerank=enable_rerank,
+                embedding_model=self.embedding_model,
+            ),
+            stages=stages,
+        )
+
+    async def _retrieve(self, retriever: Retriever, request: RetrievalRequest) -> dict[str, Any]:
+        if hasattr(retriever, "collect"):
+            selected, legs = await retriever.collect(request)  # type: ignore[attr-defined]
+            payload: dict[str, Any] = {name: [_chunk_view(chunk) for chunk in chunks] for name, chunks in legs.items()}
+            payload["_selected"] = selected
+            return payload
+        selected = await retriever.retrieve(request)
+        name = getattr(retriever, "name", "retrieval")
+        return {name: [_chunk_view(chunk) for chunk in selected], "_selected": selected}
+
+
+def _chunk_view(chunk: RetrievedChunk) -> dict[str, Any]:
+    text = chunk.content or ""
+    return {
+        "chunk_id": chunk.chunk_id,
+        "document_id": chunk.document_id,
+        "page": chunk.page_number,
+        "chunk_index": chunk.chunk_index,
+        "score": round(float(chunk.score), 6),
+        "snippet": text[:400],
+        "fused_score": chunk.metadata.get("fused_score"),
+    }
 
 
 class _noop_cm:

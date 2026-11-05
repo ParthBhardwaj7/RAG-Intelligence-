@@ -1,4 +1,4 @@
-"""Document routes: upload, list, detail, status, delete."""
+"""Document routes: upload, list, detail, status, delete, reindex."""
 
 from __future__ import annotations
 
@@ -126,6 +126,22 @@ async def get_document_status(
             error_message=job.error_message,
         ),
     )
+
+
+@router.post(
+    "/{document_id}/reindex",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={404: {"model": ErrorResponse, "description": "Not found"}},
+    summary="Re-index an existing document",
+)
+async def reindex_document(
+    document_id: str,
+    user: User = Depends(get_current_user),
+    container: ServiceContainer = Depends(get_container),
+) -> DocumentUploadResponse:
+    result = await _document_service(container).reindex_document(user_id=user.id, document_id=document_id)
+    return DocumentUploadResponse(document_id=result.document_id, job_id=result.job_id, status=result.status)
 
 
 @router.delete(

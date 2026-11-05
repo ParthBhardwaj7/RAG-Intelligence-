@@ -34,11 +34,13 @@ class QueryCache:
         document_hashes: list[str],
         retrieval: RetrievalSettings,
         model: str,
+        embedding_model: str = "",
     ) -> str:
         parts = [
             self.settings.cache_version,
             user_id,
             model,
+            embedding_model,
             retrieval.strategy,
             str(retrieval.enable_reranker),
             str(retrieval.rerank_candidate_count),

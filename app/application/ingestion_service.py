@@ -1,9 +1,9 @@
 """Ingestion pipeline (application layer): download -> parse -> chunk -> embed
 -> index, with per-stage timings, metrics, and idempotent persistence.
 
-Executed by the worker. PostgreSQL owns the document status; the vector store
-is reconciled idempotently (delete-then-upsert per document, deterministic
-chunk ids) so retries can never duplicate or corrupt index state.
+Executed by the worker. PostgreSQL owns the document status and active index version;
+the vector store is updated via Blue/Green versioning (index new version alongside
+existing vectors, atomically flip active_version in PostgreSQL, then clean up old versions).
 """
 
 from __future__ import annotations
@@ -75,29 +75,41 @@ class IngestionPipeline:
         self.settings = settings
         self.embedding_cache = embedding_cache
 
-    async def execute(self, document_id: uuid.UUID) -> IngestionOutcome:
+    async def execute(self, document_id: uuid.UUID, target_version: int | None = None) -> IngestionOutcome:
         timings: dict[str, float] = {}
         doc_public_id = f"doc_{document_id.hex}"
 
         async with self.session_factory() as session:
             repo = DocumentRepository(session)
             document = await repo.get(document_id)
-            if document is None:
-                logger.error("ingestion_document_missing", document_id=doc_public_id)
+            if document is None or document.status == DocumentStatus.DELETED:
+                logger.error("ingestion_document_missing_or_deleted", document_id=doc_public_id)
                 return IngestionOutcome(
-                    ok=False, error_code="document_missing", error_message="Document not found", permanent_failure=True
+                    ok=False,
+                    error_code="document_missing",
+                    error_message="Document not found or deleted",
+                    permanent_failure=True,
                 )
             filename = document.filename
             namespace = document.user_id.hex
 
-            # ---- Download ----------------------------------------------------
-            await repo.update_status(document_id, DocumentStatus.PROCESSING)
+            # ---- Blue/Green Version Selection --------------------------------
+            active_version = document.active_version or 1
+            is_reindex = document.status == DocumentStatus.READY
+            if target_version is None:
+                target_version = (active_version + 1) if is_reindex else active_version
+
+            await repo.stage_version(document_id, target_version, DocumentStatus.PROCESSING)
             await session.commit()
+
+            # ---- Download ----------------------------------------------------
             started = time.perf_counter()
             try:
                 pdf_bytes = await self.storage.download(document.storage_key)
             except Exception as exc:
-                return await self._fail(exc, permanent=False, stage="download", repo=repo, document_id=document_id)
+                return await self._fail(
+                    exc, permanent=False, stage="download", repo=repo, document_id=document_id, is_reindex=is_reindex
+                )
             timings["download"] = (time.perf_counter() - started) * 1000
 
             # ---- Parse -------------------------------------------------------
@@ -105,7 +117,9 @@ class IngestionPipeline:
             try:
                 parsed = await self.parser.parse(pdf_bytes, document_id=doc_public_id, filename=filename)
             except PERMANENT_ERRORS as exc:
-                return await self._fail(exc, permanent=True, stage="parse", repo=repo, document_id=document_id)
+                return await self._fail(
+                    exc, permanent=True, stage="parse", repo=repo, document_id=document_id, is_reindex=is_reindex
+                )
             timings["parse"] = (time.perf_counter() - started) * 1000
 
             # ---- Chunk -------------------------------------------------------
@@ -121,14 +135,16 @@ class IngestionPipeline:
                     chunk_index=c.chunk_index,
                     content_hash=c.content_hash,
                     content=c.content,
-                    vector_id=c.chunk_id,
-                    metadata_json=c.metadata,
+                    vector_id=f"{c.chunk_id}_v{target_version}",
+                    metadata_json={**c.metadata, "doc_version": target_version},
+                    doc_version=target_version,
                 )
                 for c in chunk_datas
             ]
-            # Idempotent write inside this transaction: wipe + insert.
+
+            # Blue/Green safety: overwrite ONLY target_version chunks, leaving active version intact!
             chunk_repo = ChunkRepository(session)
-            await chunk_repo.replace_for_document(document_id, chunk_models)
+            await chunk_repo.replace_for_document_version(document_id, target_version, chunk_models)
             await repo.update_status(document_id, DocumentStatus.EMBEDDING, chunk_count=len(chunk_datas))
             await session.commit()
             timings["chunk"] = (time.perf_counter() - started) * 1000
@@ -147,7 +163,9 @@ class IngestionPipeline:
                 try:
                     result = await self.embedding_provider.embed_documents(to_embed)
                 except Exception as exc:
-                    return await self._fail(exc, permanent=False, stage="embed", repo=repo, document_id=document_id)
+                    return await self._fail(
+                        exc, permanent=False, stage="embed", repo=repo, document_id=document_id, is_reindex=is_reindex
+                    )
                 new_vectors = dict(
                     zip(
                         [h for h in hashes if h not in vectors_by_hash],
@@ -167,7 +185,7 @@ class IngestionPipeline:
             try:
                 records = [
                     VectorRecord(
-                        id=c.chunk_id,
+                        id=f"{c.chunk_id}_v{target_version}",
                         text=c.content,
                         metadata={
                             "document_id": doc_public_id,
@@ -176,32 +194,65 @@ class IngestionPipeline:
                             "filename": filename,
                             "content_hash": c.content_hash,
                             "chunking_strategy": self.chunker.name,
+                            "doc_version": target_version,
                         },
                     )
                     for c in chunk_datas
                 ]
                 vectors = [vectors_by_hash[c.content_hash] for c in chunk_datas]
-                await self.vector_store.delete_document(namespace, doc_public_id)
+
+                # Blue/Green safety: add new version vectors alongside active vectors without deleting active index!
                 await self.vector_store.add_documents(namespace, records, vectors)
             except Exception as exc:
-                return await self._fail(exc, permanent=False, stage="index", repo=repo, document_id=document_id)
+                return await self._fail(
+                    exc, permanent=False, stage="index", repo=repo, document_id=document_id, is_reindex=is_reindex
+                )
             timings["index"] = (time.perf_counter() - started) * 1000
 
-            # ---- Ready -------------------------------------------------------
-            await repo.update_status(
+            # ---- Invariant Check: Has document been deleted during reindex? ----
+            curr_doc = await repo.get(document_id)
+            if curr_doc is None or curr_doc.status == DocumentStatus.DELETED:
+                logger.warning("document_deleted_during_indexing_aborted", document_id=doc_public_id)
+                # Cleanup newly inserted vectors so deleted document never resurrects
+                try:
+                    await self.vector_store.delete_older_versions(namespace, doc_public_id, keep_version=0)
+                except Exception:
+                    pass
+                return IngestionOutcome(
+                    ok=False,
+                    error_code="document_deleted",
+                    error_message="Document was deleted during processing",
+                    permanent_failure=True,
+                )
+
+            # ---- Atomic Version Promotion ------------------------------------
+            # Atomically flip active_version in PostgreSQL.
+            # Up to this exact moment, live queries have been serving active_version.
+            await repo.activate_version(
                 document_id,
-                DocumentStatus.READY,
-                page_count=parsed.page_count,
+                new_version=target_version,
                 chunk_count=len(chunk_datas),
+                page_count=parsed.page_count,
             )
             await session.commit()
+
+            # ---- Post-Activation Cleanup -------------------------------------
+            # Safely prune older versions now that target_version is active.
+            # Notice: cannot delete chunks belonging to target_version or newer.
+            try:
+                await chunk_repo.delete_older_than(document_id, target_version)
+                await self.vector_store.delete_older_versions(namespace, doc_public_id, keep_version=target_version)
+                await session.commit()
+            except Exception as clean_err:
+                logger.warning("cleanup_old_versions_error", document_id=doc_public_id, error=str(clean_err))
 
         for stage, ms in timings.items():
             observe_stage(stage, ms / 1000)
         CHUNKS_INDEXED.inc(len(chunk_datas))
         logger.info(
-            "ingestion_complete",
+            "ingestion_complete_blue_green",
             document_id=doc_public_id,
+            active_version=target_version,
             pages=parsed.page_count,
             chunks=len(chunk_datas),
             empty_pages=len(parsed.empty_page_numbers),
@@ -216,12 +267,26 @@ class IngestionPipeline:
         )
 
     async def _fail(
-        self, exc: Exception, *, permanent: bool, stage: str, repo: DocumentRepository, document_id: uuid.UUID
+        self,
+        exc: Exception,
+        *,
+        permanent: bool,
+        stage: str,
+        repo: DocumentRepository,
+        document_id: uuid.UUID,
+        is_reindex: bool = False,
     ) -> IngestionOutcome:
         code = exc.code if isinstance(exc, IngestionError) else exc.__class__.__name__
         message = getattr(exc, "safe_detail", None) or str(exc)
         observe_stage(stage, 0.0)
-        await repo.update_status(document_id, DocumentStatus.FAILED, error_message=message[:2000])
+
+        # In Blue/Green: If this was a re-index of an already READY document,
+        # preserve READY status so live queries continue serving active_version!
+        if is_reindex:
+            await repo.update_status(document_id, DocumentStatus.READY, error_message=f"Reindex failed at {stage}: {message}"[:2000])
+        else:
+            await repo.update_status(document_id, DocumentStatus.FAILED, error_message=message[:2000])
+
         await repo.session.commit()
-        logger.warning("ingestion_stage_failed", stage=stage, error_code=code, permanent=permanent)
+        logger.warning("ingestion_stage_failed", stage=stage, error_code=code, permanent=permanent, is_reindex=is_reindex)
         return IngestionOutcome(ok=False, error_code=code, error_message=message, permanent_failure=permanent)

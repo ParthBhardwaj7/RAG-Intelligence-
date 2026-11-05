@@ -34,7 +34,8 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
         if not settings.api_key:
             raise EmbeddingError("OpenAI API key is not configured", safe_detail="Embedding provider is not configured")
         self.settings = settings
-        self.model_name = settings.embedding_model
+        self.dimensions = settings.embedding_dimensions
+        self.model_name = f"{settings.embedding_model}:{settings.embedding_dimensions}"
         self._client = AsyncOpenAI(
             api_key=settings.api_key,
             base_url=settings.base_url,

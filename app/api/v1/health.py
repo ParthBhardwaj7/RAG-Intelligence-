@@ -26,45 +26,19 @@ async def health(request: Request) -> HealthResponse:
 async def ready(
     container: ServiceContainer = Depends(get_container),
 ) -> ReadyResponse:
-    checks: dict[str, bool] = {}
+    # AI providers are intentionally NOT probed here (cost + rate limits).
+    # Worker heartbeat is informational: a quiet worker does not fail readiness.
+    from app.application.studio_service import StudioService
 
-    # PostgreSQL
-    try:
-        from sqlalchemy import text
-
-        async with container.session_factory() as session:
-            await session.execute(text("SELECT 1"))
-        checks["postgres"] = True
-    except Exception:
-        checks["postgres"] = False
-
-    # Redis
-    if container.redis is not None:
-        try:
-            await container.redis.ping()
-            checks["redis"] = True
-        except Exception:
-            checks["redis"] = False
-    else:
-        checks["redis"] = False
-
-    # ChromaDB
-    try:
-        checks["chroma"] = await container.vector_store.health_check()
-    except Exception:
-        checks["chroma"] = False
-
-    # Object storage
-    try:
-        checks["storage"] = await container.storage.health_check()
-    except Exception:
-        checks["storage"] = False
-
-    # AI providers are intentionally NOT probed here (cost + rate limits);
-    # their absence is a degraded mode, not an unready service.
-
-    status_value = "ready" if all(checks.values()) else "degraded"
-    return ReadyResponse(status=status_value, checks=checks)
+    extra = await StudioService(container).readiness()
+    return ReadyResponse(
+        status=str(extra["status"]),
+        checks=extra["checks"],
+        worker=extra.get("worker"),
+        queue_depth=extra.get("queue_depth"),
+        langfuse_configured=extra.get("langfuse_configured"),
+        storage_backend=extra.get("storage_backend"),
+    )
 
 
 @router.get("/metrics", response_class=PlainTextResponse, include_in_schema=False)

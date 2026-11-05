@@ -1,0 +1,58 @@
+{
+  "dataset": "aurora-golden-benchmark-120",
+  "total_questions": 120,
+  "results": [
+    {
+      "retrieval_strategy": "Dense only",
+      "recall_at_5": 0.8583,
+      "precision_at_5": 0.3883,
+      "mrr": 0.6594,
+      "ndcg_at_5": 0.7068,
+      "faithfulness": 0.9667,
+      "answer_relevancy": 0.7037,
+      "context_precision": 0.4667,
+      "context_recall": 0.905,
+      "mean_latency_ms": 0.29,
+      "p95_latency_ms": 0.42
+    },
+    {
+      "retrieval_strategy": "BM25 only",
+      "recall_at_5": 0.9833,
+      "precision_at_5": 0.4147,
+      "mrr": 0.9681,
+      "ndcg_at_5": 0.9691,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.641,
+      "context_precision": 0.5511,
+      "context_recall": 0.9866,
+      "mean_latency_ms": 0.75,
+      "p95_latency_ms": 0.9
+    },
+    {
+      "retrieval_strategy": "Hybrid + RRF",
+      "recall_at_5": 0.9167,
+      "precision_at_5": 0.3983,
+      "mrr": 0.7608,
+      "ndcg_at_5": 0.7957,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.6732,
+      "context_precision": 0.5,
+      "context_recall": 0.9543,
+      "mean_latency_ms": 1.44,
+      "p95_latency_ms": 2.09
+    },
+    {
+      "retrieval_strategy": "Hybrid + RRF + reranker",
+      "recall_at_5": 1.0,
+      "precision_at_5": 0.4133,
+      "mrr": 0.9486,
+      "ndcg_at_5": 0.9569,
+      "faithfulness": 1.0,
+      "answer_relevancy": 0.631,
+      "context_precision": 0.56,
+      "context_recall": 0.9992,
+      "mean_latency_ms": 2.28,
+      "p95_latency_ms": 2.89
+    }
+  ]
+}

@@ -25,6 +25,7 @@ class EmbeddingProvider(ABC):
     OpenAI SDK directly."""
 
     model_name: str = "unknown"
+    dimensions: int = 0
 
     @abstractmethod
     async def embed_documents(self, texts: list[str]) -> EmbeddingResult:

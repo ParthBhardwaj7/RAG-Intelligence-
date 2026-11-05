@@ -77,6 +77,7 @@ async def run(dataset_path: Path, out_path: Path) -> dict:
             document_ids=[doc_id], document_hashes=[], top_k=10,
         ))
         latency_ms = (time.perf_counter() - t0) * 1000
+        await asyncio.sleep(2.0)
 
         cited_pages = [s["page"] for s in response.sources]
         correct = [p in expected_pages for p in cited_pages]

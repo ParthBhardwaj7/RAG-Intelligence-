@@ -26,6 +26,12 @@ class RetrievalRequest:
     top_k: int = 10
     document_ids: list[str] | None = None  # public doc ids; None = all user docs
     min_similarity: float = 0.0
+    section: str | None = None
+    category: str | None = None
+    date_range: tuple[str, str] | None = None
+    filters: dict | None = None
+    doc_version: int | None = None
+    document_versions: dict[str, int] | None = None
 
 
 class Retriever(ABC):

@@ -26,3 +26,7 @@ class HealthResponse(BaseModel):
 class ReadyResponse(BaseModel):
     status: str
     checks: dict[str, bool]
+    worker: dict[str, Any] | None = None
+    queue_depth: int | None = None
+    langfuse_configured: bool | None = None
+    storage_backend: str | None = None

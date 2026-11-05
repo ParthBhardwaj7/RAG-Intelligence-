@@ -30,6 +30,9 @@ os.environ.setdefault("INGEST_RETRY_BACKOFF_BASE_SECONDS", "1")
 # cannot steal test jobs (this actually happened during development).
 os.environ.setdefault("INGEST_STREAM_KEY", "test:ingestion:jobs")
 os.environ.setdefault("INGEST_CONSUMER_GROUP", "test-ingestion-workers")
+# Tests stay on offline providers even when a developer .env has live keys.
+os.environ["LLM_PROVIDER"] = "offline"
+os.environ["EMBEDDING_PROVIDER"] = "deterministic"
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402
@@ -72,6 +75,12 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(requires_services)
         elif f"{os.sep}security{os.sep}" in path:
             item.add_marker(pytest.mark.security)
+            item.add_marker(requires_services)
+        elif f"{os.sep}smoke{os.sep}" in path:
+            item.add_marker(pytest.mark.smoke)
+            item.add_marker(requires_services)
+        elif f"{os.sep}resilience{os.sep}" in path:
+            item.add_marker(pytest.mark.resilience)
             item.add_marker(requires_services)
 
 

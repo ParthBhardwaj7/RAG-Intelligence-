@@ -45,32 +45,13 @@ class QueryService:
         document_ids: list[str] | None,
         top_k: int | None,
         request_id: str | None = None,
+        strategy: str | None = None,
+        rerank: bool | None = None,
+        eval_overrides: dict[str, Any] | None = None,
+        include_debug: bool = False,
     ) -> PipelineResponse:
         started = time.perf_counter()
-        # ---- Authorization: every requested document must belong to the user,
-        # and only READY documents are queryable. For 'search all' queries the
-        # user's full READY-document set feeds the cache key.
-        hashes: list[str] = []
-        async with self.session_factory() as session:
-            repo = DocumentRepository(session)
-            if document_ids:
-                for doc_id in document_ids:
-                    raw = doc_id.removeprefix("doc_")
-                    try:
-                        doc_uuid = uuid.UUID(hex=raw)
-                    except ValueError as exc:
-                        raise NotFoundError(
-                            "Document not found", safe_detail=f"Unknown document id '{doc_id}'"
-                        ) from exc
-                    document = await repo.get_for_user(doc_uuid, user_id)
-                    if document.status not in (DocumentStatus.READY,):
-                        raise NotFoundError(
-                            "Document not queryable",
-                            safe_detail=f"Document '{doc_id}' is not ready (status: {document.status.value}).",
-                        )
-                    hashes.append(document.content_hash)
-            else:
-                hashes = await repo.ready_hashes_for_user(user_id)
+        hashes = await self._authorize(user_id, document_ids)
 
         trace = self.tracer.trace_query(
             request_id=request_id,
@@ -79,6 +60,7 @@ class QueryService:
             input_query=query,
         )
         try:
+            req_embedding = (eval_overrides.get("embedding_model") if eval_overrides else None) or self.pipeline.embedding_model
             response = await self.pipeline.run(
                 PipelineRequest(
                     query=query,
@@ -87,6 +69,9 @@ class QueryService:
                     top_k=top_k or self.settings.retrieval.default_top_k,
                     document_ids=document_ids,
                     document_hashes=hashes,
+                    strategy=strategy,
+                    rerank=rerank,
+                    embedding_model=req_embedding,
                 ),
                 trace=trace,
             )
@@ -115,4 +100,67 @@ class QueryService:
             await session.commit()
 
         response.metadata["total_latency_ms"] = round(latency_ms, 2)
+        if getattr(trace, "trace_id", None):
+            response.metadata["trace_id"] = trace.trace_id
+            response.trace_id = trace.trace_id
+        if include_debug:
+            from app.eval_hooks.debug import build_debug_payload
+            setattr(response, "debug", build_debug_payload(
+                retrieved_chunks=response.stages.get("candidates") if response.stages else None,
+                stage_timings={
+                    "retrieval_ms": float(meta.get("retrieval_ms") or 0.0),
+                    "rerank_ms": float(meta.get("rerank_ms") or 0.0),
+                    "total_ms": round(latency_ms, 2),
+                },
+                overrides_applied=eval_overrides or {},
+            ))
         return response
+
+    async def inspect(
+        self,
+        *,
+        user_id: uuid.UUID,
+        query: str,
+        document_ids: list[str] | None,
+        top_k: int | None,
+        strategy: str | None = None,
+        rerank: bool | None = None,
+    ) -> PipelineResponse:
+        """Authorized retrieval inspection. Does not call the LLM or write the cache."""
+        await self._authorize(user_id, document_ids)
+        return await self.pipeline.inspect(
+            PipelineRequest(
+                query=query,
+                namespace=user_id.hex,
+                user_id=f"user_{user_id.hex}",
+                top_k=top_k or self.settings.retrieval.default_top_k,
+                document_ids=document_ids,
+                strategy=strategy,
+                rerank=rerank,
+                embedding_model=self.pipeline.embedding_model,
+            )
+        )
+
+    async def _authorize(self, user_id: uuid.UUID, document_ids: list[str] | None) -> list[str]:
+        hashes: list[str] = []
+        async with self.session_factory() as session:
+            repo = DocumentRepository(session)
+            if document_ids:
+                for doc_id in document_ids:
+                    raw = doc_id.removeprefix("doc_")
+                    try:
+                        doc_uuid = uuid.UUID(hex=raw)
+                    except ValueError as exc:
+                        raise NotFoundError(
+                            "Document not found", safe_detail=f"Unknown document id '{doc_id}'"
+                        ) from exc
+                    document = await repo.get_for_user(doc_uuid, user_id)
+                    if document.status not in (DocumentStatus.READY,):
+                        raise NotFoundError(
+                            "Document not queryable",
+                            safe_detail=f"Document '{doc_id}' is not ready (status: {document.status.value}).",
+                        )
+                    hashes.append(document.content_hash)
+            else:
+                hashes = await repo.ready_hashes_for_user(user_id)
+        return hashes
