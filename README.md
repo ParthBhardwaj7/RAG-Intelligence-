@@ -183,23 +183,41 @@ flagged by a heuristic scanner and logged (see `docs/SECURITY.md`).
 ## Evaluation methodology
 
 `evaluation/` contains a deterministic fixture document (10-page synthetic
-annual report with exact page-level ground truth), a 16-question dataset, and
-runners producing JSON reports:
+annual report with exact page-level ground truth), a 22-question smoke dataset, a
+120-question benchmark, and runners producing JSON reports:
 
 ```bash
 python scripts/generate_eval_fixture.py
+python -m evaluation.runners.semantic_retrieval_eval  # the table below
 python -m evaluation.runners.retrieval_eval        # Recall@K, MRR, NDCG per strategy
 python -m evaluation.runners.generation_eval       # citation correctness (+LLM judge with creds)
 python -m evaluation.runners.chunking_benchmark    # 5 chunking configurations
 ```
 
-The table below is an earlier deterministic-embedding run. It was not
+### Retrieval with semantic embeddings (90 questions)
+
+Scored on the 90 benchmark questions that have a known source page. Embeddings are
+`BAAI/bge-small-en-v1.5`, the reranker is `ms-marco-MiniLM-L-6-v2`, both local. The
+source is one 10-page report split into 32 chunks, so this is a small test.
+
+| Strategy | Right page first | In top 3 | In top 5 | MRR |
+|---|:---:|:---:|:---:|:---:|
+| BM25 | 91.1% | 97.8% | 100% | 0.948 |
+| Dense | 88.9% | 97.8% | 97.8% | 0.937 |
+| Hybrid (RRF) | 88.9% | 97.8% | 98.9% | 0.938 |
+| Hybrid + cross-encoder | **96.7%** | 98.9% | 100% | **0.980** |
+
+The API reranks with the LLM; the cross-encoder is used in this benchmark only.
+
+The next table is an earlier deterministic-embedding run. It was not
 regenerated on 2026-10-19. `docs/RAG_EVALUATION_REPORT.md` records the Groq
 smoke from this session. `docs/BENCHMARKS.md` has the older full tables.
 
-### Comprehensive Golden Benchmark Evaluation (120 Questions)
+### Earlier run with hash embeddings (120 questions)
 
-Measured across the 120-question Golden Dataset (90 factual queries across all pages + 30 adversarial/unanswerable queries):
+Kept for history. Hash embeddings are not semantic, the 30 unanswerable questions
+count as perfect retrieval, the reranker row used the word-overlap fallback, and
+faithfulness was scored on expected answers rather than generated ones.
 
 | Retrieval Strategy | Recall@5 | Precision@5 | MRR | NDCG@5 | Faithfulness | Context Precision | Context Recall | p95 Latency |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -216,7 +234,6 @@ Measured across the 120-question Golden Dataset (90 factual queries across all p
 | **Query Latency (p50 / p95 / p99)** | **1.63 ms / 2.34 ms / 2.73 ms** (In-Memory) \| **72 ms / 230 ms / 280 ms** (End-to-End HTTP + Redis) |
 | **Retrieval Latency (p50 / p95 / p99)** | **1.61 ms / 2.33 ms / 2.70 ms** |
 | **Queries Per Second (QPS)** | **592.1 QPS** (pipeline throughput) |
-| **Faithfulness Score** | **1.0000** (Zero hallucination on unanswerable questions) |
 | **Estimated Cost Per Query** | **$0.000172** ($0.17 per 1,000 queries via gpt-4o-mini) |
 | **Locust Load Test Failure Rate** | **0.0%** (0 errors under concurrency) |
 

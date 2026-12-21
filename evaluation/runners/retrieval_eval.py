@@ -140,7 +140,8 @@ class _InMemoryVectorStore:
         self.index = index
 
     async def similarity_search(self, namespace: str, query_vector: list[float],
-                                *, top_k: int = 10, document_ids=None) -> list:
+                                *, top_k: int = 10, document_ids=None,
+                                doc_version=None, document_versions=None) -> list:
         from app.infrastructure.vectorstore.base import ScoredChunk
 
         scored = []
