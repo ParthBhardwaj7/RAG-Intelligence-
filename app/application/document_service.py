@@ -194,7 +194,15 @@ class DocumentService:
 
             job_id = job.public_id
 
-        await self.queue.enqueue({"job_id": job_id, "document_id": document_id, "attempt": 0, "target_version": next_version, "reindex": True})
+        await self.queue.enqueue(
+            {
+                "job_id": job_id,
+                "document_id": document_id,
+                "attempt": 0,
+                "target_version": next_version,
+                "reindex": True,
+            }
+        )
         logger.info("document_reindex_triggered_blue_green", document_id=document_id, job_id=job_id)
         return UploadResult(document_id=document_id, job_id=job_id, status=document.status.value)
 

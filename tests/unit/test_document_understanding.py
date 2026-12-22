@@ -8,12 +8,11 @@
 from __future__ import annotations
 
 import fitz
-import pytest
 
+from app.domain.ingestion.chunking.layout_chunker import LayoutAwareChunker
 from app.domain.ingestion.header_footer import clean_page_headers_and_footers, is_page_number_line
 from app.domain.ingestion.ocr_engine import OCREngine
 from app.domain.ingestion.table_extractor import extract_page_text_with_tables, extract_tables_as_markdown
-from app.domain.ingestion.chunking.layout_chunker import LayoutAwareChunker
 
 
 class TestHeaderFooterCleaner:
@@ -51,7 +50,7 @@ class TestTableExtraction:
         page = doc.new_page()
         # Insert introductory prose
         page.insert_textbox(fitz.Rect(50, 50, 500, 90), "Financial Performance Table Below:", fontsize=12)
-        
+
         # Draw a table with lines so PyMuPDF find_tables recognizes it
         # Draw horizontal lines
         for y in [100, 130, 160]:
@@ -59,14 +58,14 @@ class TestTableExtraction:
         # Draw vertical lines
         for x in [50, 200, 350]:
             page.draw_line(fitz.Point(x, 100), fitz.Point(x, 160))
-        
+
         page.insert_text(fitz.Point(60, 120), "Metric", fontsize=10)
         page.insert_text(fitz.Point(210, 120), "Value", fontsize=10)
         page.insert_text(fitz.Point(60, 150), "Revenue", fontsize=10)
         page.insert_text(fitz.Point(210, 150), "$10M", fontsize=10)
 
         # PyMuPDF table finder
-        tables = extract_tables_as_markdown(page)
+        extract_tables_as_markdown(page)
         # Even if vector line detection varies, extract_page_text_with_tables should run without error
         combined_text = extract_page_text_with_tables(page)
         assert len(combined_text) > 0
@@ -81,12 +80,12 @@ class TestLayoutAwareChunker:
                 1,
                 "# Executive Summary\n\nOur company achieved record growth in 2025.\n\n"
                 "## Financial Overview\n\nRevenue grew by 25% year-over-year reaching $50M.\n"
-                "Operating margin improved significantly across all verticals."
+                "Operating margin improved significantly across all verticals.",
             ),
             (
                 2,
                 "### Risk Analysis\n\nSupply chain disruptions remain a modest risk.\n\n"
-                "| Risk | Severity |\n| High inflation | Moderate |\n| Cyber attack | Low |"
+                "| Risk | Severity |\n| High inflation | Moderate |\n| Cyber attack | Low |",
             ),
         ]
         chunks = chunker.chunk(

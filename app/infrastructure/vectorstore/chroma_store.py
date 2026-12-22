@@ -12,6 +12,7 @@ embedding providers.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 from typing import Any
 
@@ -60,7 +61,19 @@ class ChromaVectorStore(VectorStore):
         """Separate collections per embedding model and dimension."""
         self._fingerprint = embedding_fingerprint(model_name, dimensions)
 
+    def get_collection_metadata(self, namespace: str) -> dict[str, Any]:
+        try:
+            client = self._ensure_client()
+            name = self._namespace_collection_name(namespace)
+            col = client.get_collection(name)
+            return dict(col.metadata or {})
+        except Exception:
+            return {}
+
     def _namespace_collection_name(self, namespace: str) -> str:
+        eval_hooks_on = os.getenv("EVAL_HOOKS_ENABLED", "").lower() in ("true", "1")
+        if eval_hooks_on and re.match(r"^rag_eval_[a-z0-9_]{1,64}$", namespace):
+            return namespace
         if not _SAFE_NS.match(namespace):
             raise VectorStoreError("Invalid namespace", safe_detail="Invalid tenant namespace")
         base = f"{self.settings.collection_prefix}_{namespace}"
@@ -107,6 +120,12 @@ class ChromaVectorStore(VectorStore):
         if not records:
             return
         collection = await self._get_collection(namespace)
+        logger.info(
+            "chroma_search_inspect",
+            collection_name=self._namespace_collection_name(namespace),
+            count=collection.count(),
+            namespace=namespace,
+        )
 
         def _add() -> None:
             # Upsert makes ingestion idempotent: re-running a job rewrites the
@@ -150,7 +169,8 @@ class ChromaVectorStore(VectorStore):
         try:
             raw = await asyncio.to_thread(_query)
         except Exception as exc:
-            logger.error("chroma_query_failed", error=exc.__class__.__name__)
+            self._collections.pop(self._namespace_collection_name(namespace), None)
+            logger.error("chroma_query_failed", error=exc.__class__.__name__, detail=str(exc))
             raise VectorStoreError(
                 "Vector search failed", safe_detail="Vector search is temporarily unavailable"
             ) from exc
@@ -168,15 +188,16 @@ class ChromaVectorStore(VectorStore):
             # Version isolation: enforce active_version boundary
             if doc_version is not None and chunk_version != doc_version:
                 continue
-            if document_versions and chunk_doc_id in document_versions:
-                if chunk_version != document_versions[chunk_doc_id]:
-                    continue
+            if (
+                document_versions
+                and chunk_doc_id in document_versions
+                and chunk_version != document_versions[chunk_doc_id]
+            ):
+                continue
 
             similarity = 1.0 - float(dist)
             results.append(
-                ScoredChunk(
-                    id=chunk_id, text=text or "", score=similarity, distance=float(dist), metadata=meta_dict
-                )
+                ScoredChunk(id=chunk_id, text=text or "", score=similarity, distance=float(dist), metadata=meta_dict)
             )
             if len(results) >= top_k:
                 break
@@ -220,9 +241,7 @@ class ChromaVectorStore(VectorStore):
         after = collection.count()
         return max(0, before - after)
 
-    async def get_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> list[dict]:
+    async def get_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> list[dict]:
         """Fetch chunk metadata and IDs belonging specifically to document_id (and optional doc_version)."""
         collection = await self._get_collection(namespace)
 
@@ -238,11 +257,13 @@ class ChromaVectorStore(VectorStore):
                 item_version = int((meta or {}).get("doc_version", 1))
                 if doc_version is not None and item_version != doc_version:
                     continue
-                items.append({
-                    "id": chunk_id,
-                    "metadata": meta,
-                    "text": docs[i] if i < len(docs) else "",
-                })
+                items.append(
+                    {
+                        "id": chunk_id,
+                        "metadata": meta,
+                        "text": docs[i] if i < len(docs) else "",
+                    }
+                )
             return items
 
         try:
@@ -251,9 +272,7 @@ class ChromaVectorStore(VectorStore):
             logger.error("chroma_get_document_chunks_failed", error=exc.__class__.__name__)
             return []
 
-    async def count_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> int:
+    async def count_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> int:
         """Count vectors indexed specifically for document_id (isolated from other docs)."""
         chunks = await self.get_document_chunks(namespace, document_id, doc_version=doc_version)
         return len(chunks)

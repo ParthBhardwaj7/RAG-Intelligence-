@@ -54,7 +54,9 @@ async def reindex_for_evaluation(
     if payload.embedding_model and payload.embedding_model not in ALLOWED_EMBEDDING_MODELS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Disallowed embedding_model '{payload.embedding_model}'. Allowed: {sorted(ALLOWED_EMBEDDING_MODELS)}",
+            detail=(
+                f"Disallowed embedding_model '{payload.embedding_model}'. Allowed: {sorted(ALLOWED_EMBEDDING_MODELS)}"
+            ),
         )
     if payload.chunk_strategy and payload.chunk_strategy not in ALLOWED_CHUNK_STRATEGIES:
         raise HTTPException(
@@ -81,7 +83,7 @@ async def reindex_for_evaluation(
             metadata={"hnsw:space": "cosine", "config_hash": payload.config_hash},
         )
 
-    collection = await asyncio.to_thread(_create_collection)
+    await asyncio.to_thread(_create_collection)
 
     # Fetch document text from repository and reindex
     # For sweep evaluation, we report the namespaced collection readiness

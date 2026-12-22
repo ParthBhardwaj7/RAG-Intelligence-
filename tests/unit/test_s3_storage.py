@@ -7,7 +7,6 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from app.core.exceptions import StorageError
 from app.infrastructure.storage.s3_storage import S3Storage
 
 pytestmark = pytest.mark.unit

@@ -8,6 +8,7 @@ Latency, token usage, and cost are captured here and surfaced in metadata.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -44,6 +45,9 @@ class PipelineRequest:
     strategy: str | None = None
     rerank: bool | None = None
     embedding_model: str = ""
+    include_debug: bool = False
+    collection_override: str | None = None
+    llm_model: str | None = None
 
 
 @dataclass(slots=True)
@@ -55,6 +59,7 @@ class PipelineResponse:
     cache_hit: bool = False
     trace_id: str | None = None
     stages: dict[str, list[dict[str, Any]]] | None = None
+    debug: dict[str, Any] | None = None
 
 
 class RAGPipeline:
@@ -88,17 +93,31 @@ class RAGPipeline:
         enable_rerank = self.settings.enable_reranker if request.rerank is None else request.rerank
         effective = self.settings.model_copy(update={"strategy": strategy, "enable_reranker": enable_rerank})
         retriever = self.retrievers.get(strategy, self.retriever)
+        effective_llm = self.llm
+        if request.llm_model in ("offline", "fake"):
+            from app.infrastructure.llm.fake_provider import FakeLLMProvider
+
+            effective_llm = FakeLLMProvider()
 
         # ---- 1. Cache lookup -------------------------------------------------
         cache_key = None
-        if request.document_hashes is not None:
+        eval_hooks_on = os.getenv("EVAL_HOOKS_ENABLED", "").lower() in ("true", "1")
+        is_eval_request = eval_hooks_on and bool(
+            getattr(request, "collection_override", None)
+            or getattr(request, "llm_model", None)
+            or getattr(request, "include_debug", False)
+            or getattr(request, "embedding_model", None)
+            or getattr(request, "chunk_strategy", None)
+            or getattr(request, "prompt_version", None)
+        )
+        if request.document_hashes is not None and not is_eval_request:
             cache_key = self.cache.build_key(
                 user_id=request.user_id,
                 query=request.query,
                 document_ids=request.document_ids or [],
                 document_hashes=request.document_hashes,
                 retrieval=effective,
-                model=self.llm.model_name,
+                model=effective_llm.model_name,
                 embedding_model=request.embedding_model or self.embedding_model,
             )
             cached = await self.cache.get(cache_key)
@@ -125,15 +144,21 @@ class RAGPipeline:
 
         # ---- 2. Retrieval ----------------------------------------------------
         retrieval_started = time.perf_counter()
+        eval_hooks_on = os.getenv("EVAL_HOOKS_ENABLED", "").lower() in ("true", "1")
+        target_namespace = (request.collection_override if eval_hooks_on else None) or request.namespace
         retrieval_request = RetrievalRequest(
-            namespace=request.namespace,
+            namespace=target_namespace,
             query=request.query,
             top_k=self.settings.candidate_multiplier * top_k if enable_rerank else top_k,
             document_ids=request.document_ids,
             min_similarity=request.min_similarity or self.settings.min_similarity,
+            embedding_model=request.embedding_model or "",
         )
         stages = await self._retrieve(retriever, retrieval_request)
         candidates = stages.pop("_selected")
+        eval_hooks_on = os.getenv("EVAL_HOOKS_ENABLED", "").lower() in ("true", "1")
+        full_debug = eval_hooks_on and getattr(request, "include_debug", False)
+        stages["candidates"] = [_chunk_view(c, full_snippet=full_debug) for c in candidates]
         retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
         RETRIEVAL_LATENCY.labels(strategy=getattr(retriever, "name", strategy)).observe(retrieval_ms / 1000)
         if trace:
@@ -219,10 +244,10 @@ class RAGPipeline:
             ),
         ]
         with trace.observation("llm_generation", as_type="generation") if trace else _noop_cm() as gen_span:
-            result = await self.llm.generate(llm_messages, temperature=0.1)
+            result = await effective_llm.generate(llm_messages, temperature=0.1)
             if trace:
                 gen_span.update(
-                    model=self.llm.model_name,
+                    model=effective_llm.model_name,
                     input=result.text,
                     usage_details={"input": result.usage.input_tokens, "output": result.usage.output_tokens},
                     cost_details={"total": result.usage.estimated_cost_usd},
@@ -235,16 +260,32 @@ class RAGPipeline:
         answer = strip_unresolved_markers(raw_grounded, len(built.used_chunks))
         total_ms = (time.perf_counter() - started) * 1000
 
+        ret_sources = [c.to_dict() for c in citation_result.sources]
+        if not ret_sources and eval_hooks_on:
+            ret_sources = [_chunk_view(c, full_snippet=True) for c in built.used_chunks]
+
+        debug_payload = None
+        if eval_hooks_on and getattr(request, "include_debug", False):
+            debug_payload = {
+                "retrieved_chunks": [_chunk_view(c, full_snippet=True) for c in built.used_chunks],
+                "candidates": stages.get("candidates", []) if stages else [],
+                "stage_timings_ms": {
+                    "retrieval_ms": round(retrieval_ms, 2),
+                    "rerank_ms": round(rerank_ms, 2),
+                    "total_ms": round(total_ms, 2),
+                },
+            }
+
         response = PipelineResponse(
             answer=answer,
-            sources=[c.to_dict() for c in citation_result.sources],
+            sources=ret_sources,
             metadata=self._metadata(
                 total_ms,
                 retrieval_ms,
                 rerank_ms,
                 len(candidates),
                 len(reranked),
-                self.llm.model_name,
+                effective_llm.model_name,
                 input_tokens=result.usage.input_tokens,
                 output_tokens=result.usage.output_tokens,
                 cost=result.usage.estimated_cost_usd,
@@ -256,10 +297,11 @@ class RAGPipeline:
             citations=citation_result,
             trace_id=trace.trace_id if trace else None,
             stages=dict(stages) if stages else None,
+            debug=debug_payload,
         )
 
         # ---- 7. Persist to cache --------------------------------------------
-        if cache_key is not None:
+        if cache_key is not None and not is_eval_request:
             await self.cache.set(
                 cache_key,
                 {"answer": response.answer, "sources": response.sources, "metadata": response.metadata},
@@ -275,7 +317,7 @@ class RAGPipeline:
             rerank_ms=round(rerank_ms, 2),
             candidates=len(candidates),
             context_blocks=len(built.used_chunks),
-            model=self.llm.model_name,
+            model=effective_llm.model_name,
             cache_hit=False,
         )
         return response
@@ -375,8 +417,20 @@ class RAGPipeline:
         return {name: [_chunk_view(chunk) for chunk in selected], "_selected": selected}
 
 
-def _chunk_view(chunk: RetrievedChunk) -> dict[str, Any]:
+def _chunk_view(chunk: RetrievedChunk, full_snippet: bool = False) -> dict[str, Any]:
     text = chunk.content or ""
+    if full_snippet:
+        return {
+            "chunk_id": chunk.chunk_id,
+            "document_id": chunk.document_id,
+            "page": chunk.page_number,
+            "filename": chunk.metadata.get("filename", "") if chunk.metadata else "",
+            "chunk_index": chunk.chunk_index,
+            "score": round(float(chunk.score), 6),
+            "snippet": text,
+            "content": text,
+            "fused_score": chunk.metadata.get("fused_score"),
+        }
     return {
         "chunk_id": chunk.chunk_id,
         "document_id": chunk.document_id,

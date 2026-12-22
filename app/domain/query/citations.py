@@ -29,8 +29,34 @@ _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 # Directional, relational, and commercial antonym pairs for contradiction detection
 OPPOSING_POLARITY_PAIRS: list[tuple[set[str], set[str], str]] = [
     (
-        {"increase", "increased", "increasing", "rose", "risen", "grew", "growth", "surged", "higher", "gain", "gained"},
-        {"decrease", "decreased", "decreasing", "fell", "fallen", "dropped", "declined", "declining", "lower", "loss", "losses", "reduction", "reduced"},
+        {
+            "increase",
+            "increased",
+            "increasing",
+            "rose",
+            "risen",
+            "grew",
+            "growth",
+            "surged",
+            "higher",
+            "gain",
+            "gained",
+        },
+        {
+            "decrease",
+            "decreased",
+            "decreasing",
+            "fell",
+            "fallen",
+            "dropped",
+            "declined",
+            "declining",
+            "lower",
+            "loss",
+            "losses",
+            "reduction",
+            "reduced",
+        },
         "growth vs decline polarity inversion",
     ),
     (
@@ -135,11 +161,11 @@ def detect_claim_contradiction(sentence: str, chunk_content: str) -> tuple[bool,
 
         # Sentence claims Positive, but Chunk only affirms Negative
         if s_pos and c_neg and not (s_neg or c_pos):
-            return True, f"{label} (claimed '{list(s_pos)[0]}' while source states '{list(c_neg)[0]}')"
+            return True, f"{label} (claimed '{min(s_pos)}' while source states '{min(c_neg)}')"
 
         # Sentence claims Negative, but Chunk only affirms Positive
         if s_neg and c_pos and not (s_pos or c_neg):
-            return True, f"{label} (claimed '{list(s_neg)[0]}' while source states '{list(c_pos)[0]}')"
+            return True, f"{label} (claimed '{min(s_neg)}' while source states '{min(c_pos)}')"
 
     return False, None
 
@@ -224,7 +250,7 @@ def extract_citations(answer: str, context_chunks: list[RetrievedChunk]) -> Cita
             block_idx = int(m.group(1))
             if 1 <= block_idx <= len(context_chunks):
                 chunk = context_chunks[block_idx - 1]
-                is_supported, score, issues = verify_sentence_grounding(sent_clean, chunk.content)
+                is_supported, _score, issues = verify_sentence_grounding(sent_clean, chunk.content)
                 if not is_supported:
                     sentence_supported = False
                     is_contra = any("contradiction" in issue or "polarity" in issue for issue in issues)

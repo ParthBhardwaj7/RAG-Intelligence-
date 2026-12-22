@@ -30,6 +30,8 @@ def resolve_llm_choice(settings: Settings) -> str:
         return "groq"
     if settings.openai.api_key:
         return "openai"
+    if getattr(settings, "nvidia", None) and settings.nvidia.api_key:
+        return "nvidia"
     return "offline"
 
 
@@ -81,27 +83,66 @@ def build_llm_provider(settings: Settings | OpenAISettings | None = None) -> LLM
 
 def _llm_from_settings(settings: Settings) -> LLMProvider:
     choice = resolve_llm_choice(settings)
-    if choice == "groq":
+    primary: LLMProvider | None = None
+    backup: LLMProvider | None = None
+
+    if choice == "nvidia":
+        if not settings.nvidia.api_key:
+            logger.warning("llm_nvidia_requested_without_key")
+            return _fake()
+        from app.infrastructure.llm.nvidia_provider import NvidiaChatProvider
+
+        logger.info("llm_provider_selected", provider="nvidia", model=settings.nvidia.chat_model)
+        primary = NvidiaChatProvider(settings.nvidia)
+        if settings.groq.api_key:
+            from app.infrastructure.llm.groq_provider import GroqChatProvider
+
+            backup = GroqChatProvider(settings.groq)
+
+    elif choice == "groq":
         if not settings.groq.api_key:
             logger.warning("llm_groq_requested_without_key")
             return _fake()
         from app.infrastructure.llm.groq_provider import GroqChatProvider
 
         logger.info("llm_provider_selected", provider="groq", model=settings.groq.chat_model)
-        return GroqChatProvider(settings.groq)
-    if choice == "openai":
+        primary = GroqChatProvider(settings.groq)
+        if getattr(settings, "nvidia", None) and settings.nvidia.api_key:
+            from app.infrastructure.llm.nvidia_provider import NvidiaChatProvider
+
+            backup = NvidiaChatProvider(settings.nvidia)
+
+    elif choice == "openai":
         if not settings.openai.api_key:
             logger.warning("llm_openai_requested_without_key")
             return _fake()
         from app.infrastructure.llm.openai_provider import OpenAIChatProvider
 
         logger.info("llm_provider_selected", provider="openai", model=settings.openai.chat_model)
-        return OpenAIChatProvider(settings.openai)
-    logger.warning(
-        "llm_provider_offline",
-        detail="Using the extractive stub. Set GROQ_API_KEY or OPENAI_API_KEY for live answers.",
-    )
-    return _fake()
+        primary = OpenAIChatProvider(settings.openai)
+        if getattr(settings, "nvidia", None) and settings.nvidia.api_key:
+            from app.infrastructure.llm.nvidia_provider import NvidiaChatProvider
+
+            backup = NvidiaChatProvider(settings.nvidia)
+
+    else:
+        logger.warning(
+            "llm_provider_offline",
+            detail="Using the extractive stub. Set NVIDIA_API_KEY, GROQ_API_KEY, or OPENAI_API_KEY for live answers.",
+        )
+        return _fake()
+
+    if primary is not None and backup is not None:
+        from app.infrastructure.llm.fallback_provider import FallbackLLMProvider
+
+        logger.info(
+            "llm_provider_with_fallback_selected",
+            primary=primary.model_name,
+            backup=backup.model_name,
+        )
+        return FallbackLLMProvider(primary=primary, backup=backup)
+
+    return primary
 
 
 def _embedding_from_openai(settings: OpenAISettings) -> EmbeddingProvider:

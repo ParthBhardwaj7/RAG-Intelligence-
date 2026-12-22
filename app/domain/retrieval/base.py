@@ -32,6 +32,7 @@ class RetrievalRequest:
     filters: dict | None = None
     doc_version: int | None = None
     document_versions: dict[str, int] | None = None
+    embedding_model: str | None = None
 
 
 class Retriever(ABC):

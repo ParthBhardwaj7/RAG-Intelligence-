@@ -134,3 +134,27 @@ class TestMetadataFiltering:
         results = await retriever.retrieve(req)
         assert len(results) == 1
         assert results[0].chunk_id == "chk_002"
+
+
+class TestLLMBackedQueryTransforms:
+    """LLMResult exposes `.text`; reading `.content` raised AttributeError that
+    was swallowed, so the LLM rewrite/expansion paths silently never ran."""
+
+    async def test_rewriter_returns_llm_output(self):
+        from app.infrastructure.llm.fake_provider import FakeLLMProvider
+
+        rewriter = QueryRewriter(FakeLLMProvider(responder='"aurora dynamics fiscal 2025 total revenue"'))
+        rewritten = await rewriter.rewrite("so what did they make last year overall?")
+        assert rewritten == "aurora dynamics fiscal 2025 total revenue"
+
+    async def test_multi_query_uses_llm_variants(self, sample_chunks):
+        from app.infrastructure.llm.fake_provider import FakeLLMProvider
+
+        llm = FakeLLMProvider(responder="cloud segment revenue 2025\nheadcount employees total")
+        multi = MultiQueryRetriever(MockSimpleRetriever(sample_chunks), llm=llm, query_count=3)
+        queries = await multi.generate_queries("Total revenue and employee headcount")
+        assert queries == [
+            "Total revenue and employee headcount",
+            "cloud segment revenue 2025",
+            "headcount employees total",
+        ]

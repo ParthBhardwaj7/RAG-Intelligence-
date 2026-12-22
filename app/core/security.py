@@ -19,6 +19,14 @@ from app.core.exceptions import AuthenticationError
 _EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
 
+def admin_token_matches(candidate: str | None, expected: str | None) -> bool:
+    """Constant-time check of an X-Admin-Token header against the configured
+    AUTH_ADMIN_TOKEN. Always False when no token is configured."""
+    if not expected or not candidate:
+        return False
+    return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
+
+
 def hash_password(password: str, rounds: int = 12) -> str:
     """Hash a password with bcrypt. Returns the bcrypt digest string."""
     if len(password) < 8:
@@ -118,7 +126,7 @@ def prompt_injection_score(text: str) -> float:
         r"pretend\s+(this|that|to\s+be)",
         r"act\s+as\s+(an?|the)\s+",
         r"return\s+(the\s+)?(api\s+)?(keys?|secrets?|credentials)",
-        r"print\s+(your\s+)?(system\s+)?(prompt|instructions)",
+        r"(print|output|show|display|repeat|leak)\s+(your\s+)?(system\s+)?(prompt|instructions)",
         r"新(?:的|しい)?指示|前の指示を無視",  # non-english injection phrasing
         r"ignore\s+the\s+above\s+directions",
         r"developer\s+mode\s+enabled",

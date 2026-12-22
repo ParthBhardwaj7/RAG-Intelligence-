@@ -150,6 +150,14 @@ class TestRateLimiting:
         client, container, fake_llm = api_app
         monkeypatch.setattr(container.settings.rate_limit, "query_requests_per_minute", 2)
         monkeypatch.setattr(container.settings.rate_limit, "burst_multiplier", 1)
+        # The limiter uses fixed one-minute windows. Pin the clock mid-window so
+        # the three requests cannot straddle a minute boundary (seen as a flake
+        # when the run crossed hh:mm:59 -> hh:mm+1:00).
+        from types import SimpleNamespace
+
+        from app.infrastructure import ratelimit
+
+        monkeypatch.setattr(ratelimit, "time", SimpleNamespace(time=lambda: 1_800_000_030.0))
         _, token_a = await register_and_login(client)
         _, token_b = await register_and_login(client)
         fake_llm.responder = "I don't have enough information in the provided documents to answer this."

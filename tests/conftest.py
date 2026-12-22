@@ -23,6 +23,7 @@ os.environ.setdefault("STORAGE_LOCAL_ROOT", str(_TEST_ROOT / ".tmp-storage"))
 os.environ.setdefault("AUTH_JWT_SECRET", "test-secret-key-0123456789abcdef")
 os.environ.setdefault("APP_ENVIRONMENT", "test")
 os.environ.setdefault("APP_LOG_LEVEL", "WARNING")
+os.environ.setdefault("AUTH_ADMIN_TOKEN", "test-admin-token-0123456789abcdef")
 os.environ.setdefault("INGEST_JOB_MAX_ATTEMPTS", "2")
 os.environ.setdefault("INGEST_RETRY_BACKOFF_BASE_SECONDS", "1")
 # Isolate test traffic from any locally running worker sharing the Redis DB:
@@ -33,6 +34,7 @@ os.environ.setdefault("INGEST_CONSUMER_GROUP", "test-ingestion-workers")
 # Tests stay on offline providers even when a developer .env has live keys.
 os.environ["LLM_PROVIDER"] = "offline"
 os.environ["EMBEDDING_PROVIDER"] = "deterministic"
+os.environ["GROQ_CHAT_MODEL"] = "openai/gpt-oss-20b"
 
 import pytest  # noqa: E402
 import pytest_asyncio  # noqa: E402

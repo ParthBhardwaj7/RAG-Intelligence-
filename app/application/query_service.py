@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -60,7 +61,11 @@ class QueryService:
             input_query=query,
         )
         try:
-            req_embedding = (eval_overrides.get("embedding_model") if eval_overrides else None) or self.pipeline.embedding_model
+            req_embedding = (
+                eval_overrides.get("embedding_model") if eval_overrides else None
+            ) or self.pipeline.embedding_model
+            req_coll = eval_overrides.get("collection_override") if eval_overrides else None
+            req_llm = eval_overrides.get("llm_model") if eval_overrides else None
             response = await self.pipeline.run(
                 PipelineRequest(
                     query=query,
@@ -72,6 +77,9 @@ class QueryService:
                     strategy=strategy,
                     rerank=rerank,
                     embedding_model=req_embedding,
+                    include_debug=include_debug,
+                    collection_override=req_coll,
+                    llm_model=req_llm,
                 ),
                 trace=trace,
             )
@@ -105,7 +113,8 @@ class QueryService:
             response.trace_id = trace.trace_id
         if include_debug:
             from app.eval_hooks.debug import build_debug_payload
-            setattr(response, "debug", build_debug_payload(
+
+            response.debug = build_debug_payload(
                 retrieved_chunks=response.stages.get("candidates") if response.stages else None,
                 stage_timings={
                     "retrieval_ms": float(meta.get("retrieval_ms") or 0.0),
@@ -113,7 +122,7 @@ class QueryService:
                     "total_ms": round(latency_ms, 2),
                 },
                 overrides_applied=eval_overrides or {},
-            ))
+            )
         return response
 
     async def inspect(

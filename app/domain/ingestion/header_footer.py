@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from typing import Sequence
+from collections.abc import Sequence
 
 _PAGE_NUM_PATTERNS = [
     re.compile(r"^\s*page\s+\d+\s*(of\s+\d+)?\s*$", re.IGNORECASE),
@@ -56,20 +56,23 @@ def clean_page_headers_and_footers(
     if num_pages >= min_pages_for_recurring:
         for lines in split_pages:
             non_empty = [ln.strip() for ln in lines if ln.strip()]
-            if non_empty:
-                # Top candidate (first 2 lines)
-                for top_ln in non_empty[:2]:
-                    if len(top_ln) < 100 and not is_page_number_line(top_ln):
-                        recurring_candidates[top_ln.lower()] += 1
-                # Bottom candidate (last 2 lines)
-                for btm_ln in non_empty[-2:]:
-                    if len(btm_ln) < 100 and not is_page_number_line(btm_ln):
-                        recurring_candidates[btm_ln.lower()] += 1
+            if not non_empty:
+                continue
+            # Top (first 2 lines) and bottom (last 2 lines) candidates. On short
+            # pages these windows overlap, so collect them in a set: each line
+            # counts at most once per page. Otherwise a line that exists on a
+            # single page gets counted twice and is wrongly removed as a
+            # "recurring" header, silently dropping real content.
+            edge_lines = {
+                ln.lower() for ln in (*non_empty[:2], *non_empty[-2:]) if len(ln) < 100 and not is_page_number_line(ln)
+            }
+            recurring_candidates.update(edge_lines)
 
     recurring_phrases = {
         phrase
         for phrase, count in recurring_candidates.items()
-        if (count / num_pages) >= recurring_threshold
+        # A header/footer must actually repeat: never treat a one-page line as recurring.
+        if count >= 2 and (count / num_pages) >= recurring_threshold
     }
 
     cleaned_pages: list[str] = []

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.core.config import (
     ChromaSettings,
     EmbeddingSelectionSettings,
@@ -120,9 +122,6 @@ def test_query_cache_key_includes_embedding_model():
     assert first != second
 
 
-import pytest
-
-
 @pytest.mark.asyncio
 async def test_fastembed_provider_execution():
     from app.infrastructure.embeddings.fastembed_provider import FastEmbedProvider
@@ -136,4 +135,3 @@ async def test_fastembed_provider_execution():
     assert result.usage.input_tokens >= 1
     assert result.usage.latency_ms > 0
     assert result.usage.model == "fastembed:BAAI/bge-small-en-v1.5:384"
-

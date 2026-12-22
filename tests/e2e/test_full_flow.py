@@ -50,6 +50,29 @@ async def _upload_and_wait_ready(
     raise AssertionError("document did not become READY in time")
 
 
+CORRUPT_PDF = b"%PDF-1.7 not actually a pdf"
+
+
+async def _corrupt_stored_blob(container, document_id: str, payload: bytes = CORRUPT_PDF) -> None:
+    """Overwrite an uploaded document's stored bytes before the worker runs.
+
+    Upload-time scanning rejects unreadable PDFs with 415, so a corrupt file can
+    only reach the worker if the stored object goes bad after upload (partial
+    write, bit rot, manual edit). This simulates exactly that.
+    """
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.infrastructure.database.models import Document
+
+    doc_uuid = uuid.UUID(hex=document_id.removeprefix("doc_"))
+    async with container.session_factory() as session:
+        result = await session.execute(select(Document.storage_key).where(Document.id == doc_uuid))
+        storage_key = result.scalar_one()
+    await container.storage.upload(storage_key, payload)
+
+
 class TestFullDocumentLifecycle:
     async def test_upload_ingest_query_cite_delete(self, api_app, report_pdf_bytes):
         client, container, fake_llm = api_app
@@ -128,11 +151,23 @@ class TestFullDocumentLifecycle:
 
 
 class TestIngestionRobustness:
-    async def test_corrupt_pdf_fails_with_error_message(self, api_app):
+    async def test_corrupt_pdf_rejected_at_upload(self, api_app):
+        client, _container, _llm = api_app
+        _, token = await register_and_login(client)
+        r = await client.post(
+            "/api/v1/documents",
+            headers=auth_headers(token),
+            files={"file": ("bad.pdf", CORRUPT_PDF, "application/pdf")},
+        )
+        assert r.status_code == 415
+        assert r.json()["error"]["code"] == "invalid_file"
+
+    async def test_corrupt_pdf_fails_with_error_message(self, api_app, sample_pdf_bytes):
         client, container, _llm = api_app
         _, token = await register_and_login(client)
-        upload = await upload_pdf(client, token, b"%PDF-1.7 not actually a pdf", "bad.pdf")
+        upload = await upload_pdf(client, token, sample_pdf_bytes, "bad.pdf")
         doc_id = upload["document_id"]
+        await _corrupt_stored_blob(container, doc_id)
         for _ in range(10):
             await drain_worker(container)
             r = await client.get(f"/api/v1/documents/{doc_id}/status", headers=auth_headers(token))

@@ -28,17 +28,19 @@ class TestSecurityScanner:
             scanner.scan_pdf_bytes(b"")
 
     def test_blocks_malicious_javascript_actions(self, tmp_path):
-        # Create a PDF with embedded /JavaScript action
+        # Create a PDF whose page carries a real page-open JavaScript action.
+        # (Patching serialized bytes such as b"/Type /Page" is brittle: PyMuPDF
+        # writes "/Type/Page" without a space, so the old replace was a no-op.)
         doc = fitz.open()
         page = doc.new_page()
         page.insert_textbox(fitz.Rect(50, 50, 400, 200), "PDF with JavaScript test")
+        doc.xref_set_key(page.xref, "AA", "<</O<</S/JavaScript/JS(app.alert\\('PWNED'\\))>>>>")
         pdf_path = tmp_path / "js_test.pdf"
         doc.save(pdf_path)
         doc.close()
 
-        # Inject /JavaScript raw token into PDF stream
-        raw_bytes = pdf_path.read_bytes()
-        malicious_bytes = raw_bytes.replace(b"/Type /Page", b"/Type /Page /JavaScript (app.alert('PWNED'))")
+        malicious_bytes = pdf_path.read_bytes()
+        assert b"/JavaScript" in malicious_bytes
 
         scanner = SecurityScanner()
         with pytest.raises(FileValidationError) as exc:

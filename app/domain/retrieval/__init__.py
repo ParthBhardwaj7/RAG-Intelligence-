@@ -6,13 +6,13 @@ from app.domain.retrieval.keyword import KeywordRetriever
 from app.domain.retrieval.query_transform import MultiQueryRetriever, QueryRewriter
 
 __all__ = [
-    "Retriever",
+    "ContextCompressor",
+    "DenseRetriever",
+    "HybridRetriever",
+    "KeywordRetriever",
+    "MultiQueryRetriever",
+    "QueryRewriter",
     "RetrievalRequest",
     "RetrievedChunk",
-    "DenseRetriever",
-    "KeywordRetriever",
-    "HybridRetriever",
-    "QueryRewriter",
-    "MultiQueryRetriever",
-    "ContextCompressor",
+    "Retriever",
 ]

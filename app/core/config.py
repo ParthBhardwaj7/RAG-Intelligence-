@@ -10,8 +10,11 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
+from dotenv import load_dotenv
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+load_dotenv()
 
 
 class AppSettings(BaseSettings):
@@ -60,6 +63,9 @@ class AuthSettings(BaseSettings):
     # bcrypt cost factor; 12 is a good 2024-era balance.
     bcrypt_rounds: int = 12
     min_password_length: int = 10
+    # Optional shared secret accepted in the X-Admin-Token header for /admin and
+    # eval-mode routes. Unset (the default) means only superusers are admins.
+    admin_token: str | None = None
 
     @field_validator("jwt_secret")
     @classmethod
@@ -104,6 +110,25 @@ class GroqSettings(BaseSettings):
         "openai/gpt-oss-120b": (0.15, 0.75),
         "llama-3.3-70b-versatile": (0.59, 0.79),
         "llama-3.1-8b-instant": (0.05, 0.08),
+        "qwen/qwen3.8-27b": (0.20, 0.60),
+    }
+
+
+class NvidiaSettings(BaseSettings):
+    """NVIDIA NIM chat provider (OpenAI-compatible backup)."""
+
+    model_config = SettingsConfigDict(env_prefix="NVIDIA_", env_file=".env", extra="ignore")
+
+    api_key: str | None = None
+    base_url: str = "https://integrate.api.nvidia.com/v1"
+    chat_model: str = "nvidia/nemotron-3-ultra-550b-a55b"
+    timeout_seconds: float = 60.0
+    requests_per_minute: int = 40
+    # USD per 1M tokens (input, output). Estimates, not invoices.
+    chat_price_per_mtoken: dict[str, tuple[float, float]] = {
+        "meta/llama-3.3-70b-instruct": (0.70, 0.90),
+        "meta/llama-3.1-70b-instruct": (0.70, 0.90),
+        "meta/llama-3.1-8b-instruct": (0.10, 0.20),
     }
 
 
@@ -112,7 +137,7 @@ class LLMSelectionSettings(BaseSettings):
 
     model_config = SettingsConfigDict(env_prefix="LLM_", env_file=".env", extra="ignore")
 
-    provider: Literal["auto", "groq", "openai", "offline"] = "auto"
+    provider: Literal["auto", "groq", "openai", "nvidia", "offline"] = "auto"
 
 
 class EmbeddingSelectionSettings(BaseSettings):
@@ -245,6 +270,7 @@ class Settings(BaseSettings):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     openai: OpenAISettings = Field(default_factory=OpenAISettings)
     groq: GroqSettings = Field(default_factory=GroqSettings)
+    nvidia: NvidiaSettings = Field(default_factory=NvidiaSettings)
     llm: LLMSelectionSettings = Field(default_factory=LLMSelectionSettings)
     embedding: EmbeddingSelectionSettings = Field(default_factory=EmbeddingSelectionSettings)
     chroma: ChromaSettings = Field(default_factory=ChromaSettings)

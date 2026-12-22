@@ -27,11 +27,13 @@ class TestStudioApi:
         assert jobs.status_code == 200, jobs.text
         assert jobs.json()["items"]
 
-        fake_llm.responder = "Revenue was 4.2 billion dollars [1]."
+        # The answer must be grounded in sample_pdf_bytes (Eiffel Tower / photosynthesis):
+        # the citation verifier rewrites claims whose figures are not in the cited block.
+        fake_llm.responder = "The Eiffel Tower was completed in 1889 [1]."
         asked = await client.post(
             "/api/v1/query",
             headers=auth_headers(token_a),
-            json={"query": "What was revenue in 2025?", "document_ids": [doc_id]},
+            json={"query": "When was the Eiffel Tower completed?", "document_ids": [doc_id]},
         )
         assert asked.status_code == 200, asked.text
 
@@ -45,7 +47,7 @@ class TestStudioApi:
         query_id = activity.json()["items"][0]["query_id"]
         detail = await client.get(f"/api/v1/activity/queries/{query_id}", headers=auth_headers(token_a))
         assert detail.status_code == 200
-        assert "4.2 billion" in detail.json()["answer"]
+        assert "1889" in detail.json()["answer"]
 
         inspected = await client.post(
             "/api/v1/query/inspect",

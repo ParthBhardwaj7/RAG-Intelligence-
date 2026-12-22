@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence
 
 import structlog
 
@@ -59,7 +58,7 @@ class QueryRewriter:
         )
         try:
             resp = await self.llm.generate([LLMMessage(role="user", content=prompt)], max_tokens=60, temperature=0.0)
-            rewritten = resp.content.strip().strip('"').strip("'")
+            rewritten = resp.text.strip().strip('"').strip("'")
             if rewritten:
                 return rewritten
         except Exception as exc:
@@ -96,8 +95,10 @@ class MultiQueryRetriever(Retriever):
                 "Provide one query per line, without numbering or bullets."
             )
             try:
-                resp = await self.llm.generate([LLMMessage(role="user", content=prompt)], max_tokens=150, temperature=0.3)
-                lines = [ln.strip() for ln in resp.content.splitlines() if ln.strip()]
+                resp = await self.llm.generate(
+                    [LLMMessage(role="user", content=prompt)], max_tokens=150, temperature=0.3
+                )
+                lines = [ln.strip() for ln in resp.text.splitlines() if ln.strip()]
                 queries.extend(lines[: self.query_count - 1])
             except Exception as exc:
                 logger.warning("multi_query_generation_failed", error=str(exc))

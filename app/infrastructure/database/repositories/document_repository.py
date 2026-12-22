@@ -155,11 +155,7 @@ class DocumentRepository:
         return [row[0] for row in (await self.session.execute(stmt)).all()]
 
     async def counts_by_status(self, user_id: uuid.UUID) -> dict[str, int]:
-        stmt = (
-            select(Document.status, func.count())
-            .where(Document.user_id == user_id)
-            .group_by(Document.status)
-        )
+        stmt = select(Document.status, func.count()).where(Document.user_id == user_id).group_by(Document.status)
         rows = (await self.session.execute(stmt)).all()
         return {status.value if hasattr(status, "value") else str(status): int(count) for status, count in rows}
 

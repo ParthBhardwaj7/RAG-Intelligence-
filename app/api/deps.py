@@ -122,12 +122,19 @@ def build_container(settings: Settings | None = None, *, redis_client: Redis | N
     # Retrieval stack
     from app.domain.retrieval.dense import DenseRetriever
     from app.domain.retrieval.hybrid import HybridRetriever
-    from app.domain.retrieval.keyword import KeywordRetriever, make_db_chunk_source
+    from app.domain.retrieval.keyword import (
+        KeywordRetriever,
+        make_db_chunk_source,
+        make_db_namespace_chunk_source,
+    )
     from app.domain.retrieval.rerankers.llm_reranker import LLMReranker
     from app.domain.retrieval.rerankers.noop import NoopReranker
 
     dense = DenseRetriever(vector_store, embedding_provider)
-    keyword = KeywordRetriever(make_db_chunk_source(session_factory))
+    keyword = KeywordRetriever(
+        make_db_chunk_source(session_factory),
+        namespace_source=make_db_namespace_chunk_source(session_factory),
+    )
     hybrid = HybridRetriever(dense, keyword, settings.retrieval)
     retrievers = {"dense": dense, "keyword": keyword, "hybrid": hybrid}
     retriever = retrievers[settings.retrieval.strategy]

@@ -7,7 +7,11 @@ from pydantic import BaseModel
 
 from app.api.dependencies import get_container, get_current_user
 from app.api.deps import ServiceContainer
+from app.core.config import get_settings
 from app.core.exceptions import AuthorizationError
+from app.core.security import admin_token_matches
+from app.eval_hooks import ReindexRequest, ReindexResponse
+from app.eval_hooks.reindex import reindex_for_evaluation
 from app.infrastructure.database.models import User
 from app.workers.reconciliation import ReconciliationEngine
 
@@ -30,7 +34,7 @@ def _require_admin(user: User, x_admin_token: str | None = None) -> None:
     """Enforce admin authorization: requires is_superuser or valid admin key."""
     if getattr(user, "is_superuser", False):
         return
-    if x_admin_token and x_admin_token == "super-admin-secret-token":
+    if admin_token_matches(x_admin_token, get_settings().auth.admin_token):
         return
     raise AuthorizationError("Admin privileges required", safe_detail="Only administrators may perform this action.")
 
@@ -51,7 +55,7 @@ async def reconcile_stuck_documents(
     engine = ReconciliationEngine(
         session_factory=container.session_factory,
         vector_store=container.vector_store,
-        queue=container.job_queue,
+        queue=container.queue,
     )
     result = await engine.reconcile_stuck_documents(stale_threshold_seconds=float(stale_seconds))
     return ReconcileResponse(**result)
@@ -73,7 +77,7 @@ async def replay_dlq(
     engine = ReconciliationEngine(
         session_factory=container.session_factory,
         vector_store=container.vector_store,
-        queue=container.job_queue,
+        queue=container.queue,
     )
     res = await engine.replay_dlq(max_messages=max_jobs, operator_id=str(user.id))
     return DLQReplayResponse(
@@ -81,8 +85,6 @@ async def replay_dlq(
         skipped_duplicates=res.get("skipped_duplicates", 0),
     )
 
-from app.eval_hooks import ReindexRequest, ReindexResponse
-from app.eval_hooks.reindex import reindex_for_evaluation
 
 @router.post(
     "/reindex",

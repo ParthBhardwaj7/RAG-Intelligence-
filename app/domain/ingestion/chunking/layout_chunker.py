@@ -8,6 +8,7 @@ boundaries so conceptual topics remain intact.
 from __future__ import annotations
 
 import re
+
 from app.domain.ingestion.chunking.base import ChunkData, ChunkingStrategy, deterministic_chunk_id, hash_content
 
 _HEADING_PATTERNS = [

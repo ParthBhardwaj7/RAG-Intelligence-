@@ -18,6 +18,7 @@ import time
 import uuid
 from pathlib import Path
 
+from app.core.config import RetrievalSettings
 from app.domain.ingestion.chunking.layout_chunker import LayoutAwareChunker
 from app.domain.ingestion.pdf_parser import PDFParser
 from app.domain.retrieval.base import RetrievalRequest
@@ -25,15 +26,12 @@ from app.domain.retrieval.dense import DenseRetriever
 from app.domain.retrieval.hybrid import HybridRetriever
 from app.domain.retrieval.keyword import KeywordRetriever, LoadedChunk
 from app.domain.retrieval.rerankers.cross_encoder import CrossEncoderReranker
+from app.infrastructure.embeddings.deterministic_provider import DeterministicEmbeddingProvider
 from evaluation.runners.metrics import (
     calculate_faithfulness,
-    evaluate_ranking,
     mean,
-    RankedItem,
 )
-from app.infrastructure.embeddings.deterministic_provider import DeterministicEmbeddingProvider
 from evaluation.runners.retrieval_eval import _InMemoryVectorStore
-from app.core.config import RetrievalSettings
 
 
 def percentile(data: list[float], p: float) -> float:
@@ -59,23 +57,23 @@ async def profile_production_metrics() -> dict:
     for _ in range(ingest_iterations):
         doc_id = f"doc_{uuid.uuid4().hex}"
         t_start = time.perf_counter()
-        
+
         # Step A: Parse
         parser = PDFParser()
         parsed = await parser.parse(pdf_bytes, document_id=doc_id, filename="aurora_report.pdf")
-        
+
         # Step B: Chunk
         chunker = LayoutAwareChunker(chunk_size=900, overlap=120)
         pages = [(p.page_number, p.text) for p in parsed.pages if p.text]
         chunks = chunker.chunk(doc_id, pages, filename="aurora_report.pdf")
         chunk_counts.append(len(chunks))
-        
+
         # Step C: Embed
         embedder = DeterministicEmbeddingProvider(dimensions=256)
         t_embed_start = time.perf_counter()
         emb_res = await embedder.embed_documents([c.content for c in chunks])
         embed_duration_ms = (time.perf_counter() - t_embed_start) * 1000
-        
+
         total_ingest_s = time.perf_counter() - t_start
         ingest_times.append(total_ingest_s)
 

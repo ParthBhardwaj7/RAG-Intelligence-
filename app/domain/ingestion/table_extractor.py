@@ -29,12 +29,14 @@ def extract_tables_as_markdown(page: fitz.Page) -> list[dict]:
             # tab.to_markdown() returns clean markdown format
             md = tab.to_markdown()
             if md and md.strip():
-                tables_data.append({
-                    "bbox": tab.bbox,
-                    "markdown": md.strip(),
-                    "row_count": tab.row_count,
-                    "col_count": tab.col_count,
-                })
+                tables_data.append(
+                    {
+                        "bbox": tab.bbox,
+                        "markdown": md.strip(),
+                        "row_count": tab.row_count,
+                        "col_count": tab.col_count,
+                    }
+                )
     except Exception:
         # Graceful fallback: some pages with unusual vector paths might error in table finding
         pass

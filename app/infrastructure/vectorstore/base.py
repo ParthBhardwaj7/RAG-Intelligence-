@@ -54,16 +54,12 @@ class VectorStore(ABC):
         ...
 
     @abstractmethod
-    async def get_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> list[dict]:
+    async def get_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> list[dict]:
         """Fetch chunk metadata and IDs belonging specifically to document_id (and optional doc_version)."""
         ...
 
     @abstractmethod
-    async def count_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> int:
+    async def count_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> int:
         """Count vectors indexed for a specific document (and optional doc_version), isolated from other docs."""
         ...
 

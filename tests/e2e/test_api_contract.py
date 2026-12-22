@@ -39,9 +39,7 @@ class TestAuthContract:
         duplicate = await client.post("/api/v1/auth/register", json={"email": email, "password": "Sup3rSecretPass!"})
         _assert_error(duplicate, 409, "already_exists")
 
-        short = await client.post(
-            "/api/v1/auth/register", json={"email": f"short-{email}", "password": "short"}
-        )
+        short = await client.post("/api/v1/auth/register", json={"email": f"short-{email}", "password": "short"})
         _assert_error(short, 422, "validation_error")
         long = await client.post("/api/v1/auth/register", json={"email": f"b-{email}", "password": "x" * 129})
         _assert_error(long, 422, "validation_error")

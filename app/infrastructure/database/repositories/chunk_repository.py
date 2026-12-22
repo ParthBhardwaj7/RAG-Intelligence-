@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.database.models import Chunk, Document
+from app.infrastructure.database.models import Chunk, Document, DocumentStatus
 
 
 class ChunkRepository:
@@ -21,9 +22,7 @@ class ChunkRepository:
             self.session.add(chunk)
         await self.session.flush()
 
-    async def replace_for_document_version(
-        self, document_id: uuid.UUID, doc_version: int, chunks: list[Chunk]
-    ) -> None:
+    async def replace_for_document_version(self, document_id: uuid.UUID, doc_version: int, chunks: list[Chunk]) -> None:
         """Idempotent write for a specific version: wipe ONLY that version's chunks, then insert."""
         await self.session.execute(
             delete(Chunk).where(
@@ -46,11 +45,10 @@ class ChunkRepository:
             )
         )
         await self.session.flush()
-        return res.rowcount or 0
+        # DML statements return a CursorResult, which carries rowcount.
+        return cast(CursorResult[Any], res).rowcount or 0
 
-    async def get_chunks_for_document_version(
-        self, document_id: uuid.UUID, doc_version: int
-    ) -> list[Chunk]:
+    async def get_chunks_for_document_version(self, document_id: uuid.UUID, doc_version: int) -> list[Chunk]:
         """Fetch all chunks belonging to a specific document and index version."""
         stmt = (
             select(Chunk)
@@ -62,9 +60,7 @@ class ChunkRepository:
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
-    async def list_for_documents(
-        self, document_ids: list[uuid.UUID], active_only: bool = True
-    ) -> list[Chunk]:
+    async def list_for_documents(self, document_ids: list[uuid.UUID], active_only: bool = True) -> list[Chunk]:
         if not document_ids:
             return []
         if active_only:
@@ -79,15 +75,35 @@ class ChunkRepository:
                 .order_by(Chunk.document_id, Chunk.chunk_index)
             )
         else:
-            stmt = select(Chunk).where(Chunk.document_id.in_(document_ids)).order_by(Chunk.document_id, Chunk.chunk_index)
+            stmt = (
+                select(Chunk).where(Chunk.document_id.in_(document_ids)).order_by(Chunk.document_id, Chunk.chunk_index)
+            )
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def list_ready_for_user(self, user_id: uuid.UUID) -> list[Chunk]:
+        """Active-version chunks of every READY document owned by `user_id`.
+
+        Used by keyword search when a query has no document filter. Tenant
+        isolation is enforced in SQL (Document.user_id), and the blue/green rule
+        matches `list_for_documents`: only chunks of each document's
+        active_version are returned.
+        """
+        stmt = (
+            select(Chunk)
+            .join(Document, Chunk.document_id == Document.id)
+            .where(
+                Document.user_id == user_id,
+                Document.status == DocumentStatus.READY,
+                Chunk.doc_version == Document.active_version,
+            )
+            .order_by(Chunk.document_id, Chunk.chunk_index)
+        )
         return list((await self.session.execute(stmt)).scalars().all())
 
     async def list_for_document(self, document_id: uuid.UUID, active_only: bool = True) -> list[Chunk]:
         return await self.list_for_documents([document_id], active_only=active_only)
 
-    async def list_page(
-        self, document_id: uuid.UUID, *, limit: int = 50, offset: int = 0
-    ) -> tuple[list[Chunk], int]:
+    async def list_page(self, document_id: uuid.UUID, *, limit: int = 50, offset: int = 0) -> tuple[list[Chunk], int]:
         stmt = (
             select(Chunk)
             .join(Document, Chunk.document_id == Document.id)

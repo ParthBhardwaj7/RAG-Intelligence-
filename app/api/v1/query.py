@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from app.api.dependencies import enforce_rate_limit, get_container, get_current_user
 from app.api.deps import ServiceContainer
 from app.application.query_service import QueryService
+from app.core.config import get_settings
+from app.core.security import admin_token_matches
 from app.infrastructure.database.models import User
 from app.schemas.query import QueryRequest, QueryResponse
 
@@ -31,10 +33,21 @@ async def query_documents(
     user: User = Depends(get_current_user),
     container: ServiceContainer = Depends(get_container),
 ) -> QueryResponse:
-    await enforce_rate_limit(request, user)
-    service: QueryService = container.query_service  # type: ignore[assignment]
+    from app.eval_hooks import (
+        ALLOWED_CHUNK_STRATEGIES,
+        ALLOWED_EMBEDDING_MODELS,
+        ALLOWED_LLM_MODELS,
+        is_eval_hooks_enabled,
+    )
 
-    from app.eval_hooks import is_eval_hooks_enabled, ALLOWED_LLM_MODELS, ALLOWED_EMBEDDING_MODELS, ALLOWED_CHUNK_STRATEGIES
+    # Rate limit bypass requires eval hooks enabled, X-Eval-Mode header, AND admin token
+    is_admin = getattr(user, "is_superuser", False) or admin_token_matches(
+        request.headers.get("X-Admin-Token"), get_settings().auth.admin_token
+    )
+    eval_bypass_rate_limit = is_eval_hooks_enabled() and request.headers.get("X-Eval-Mode") == "true" and is_admin
+    if not eval_bypass_rate_limit:
+        await enforce_rate_limit(request, user)
+    service: QueryService = container.query_service  # type: ignore[assignment]
     from app.eval_hooks.tracing import inject_langfuse_headers
 
     eval_enabled = is_eval_hooks_enabled()
@@ -54,6 +67,8 @@ async def query_documents(
             overrides["chunk_strategy"] = payload.chunk_strategy
         if payload.prompt_version:
             overrides["prompt_version"] = payload.prompt_version
+        if payload.collection_override:
+            overrides["collection_override"] = payload.collection_override
 
     pipeline_res = await service.ask(
         user_id=user.id,
@@ -68,7 +83,11 @@ async def query_documents(
     )
     from app.schemas.query import QueryMetadataModel, SourceCitationModel
 
-    trace_id = pipeline_res.metadata.get("trace_id") if isinstance(pipeline_res.metadata, dict) else getattr(pipeline_res.metadata, "trace_id", None)
+    trace_id = (
+        pipeline_res.metadata.get("trace_id")
+        if isinstance(pipeline_res.metadata, dict)
+        else getattr(pipeline_res.metadata, "trace_id", None)
+    )
     if not trace_id:
         trace_id = getattr(pipeline_res, "trace_id", None)
     if eval_enabled and trace_id:

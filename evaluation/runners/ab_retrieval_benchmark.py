@@ -29,21 +29,21 @@ from pathlib import Path
 
 from app.domain.ingestion.chunking.recursive import RecursiveCharacterChunker
 from app.domain.ingestion.pdf_parser import PDFParser
-from app.domain.retrieval.base import RetrievalRequest, RetrievedChunk
+from app.domain.retrieval.base import RetrievalRequest
 from app.domain.retrieval.dense import DenseRetriever
 from app.domain.retrieval.hybrid import HybridRetriever
 from app.domain.retrieval.keyword import KeywordRetriever, LoadedChunk
 from app.domain.retrieval.rerankers.cross_encoder import CrossEncoderReranker
+from app.infrastructure.embeddings.deterministic_provider import DeterministicEmbeddingProvider
 from evaluation.runners.metrics import (
+    RankedItem,
     calculate_answer_relevancy,
     calculate_context_precision,
     calculate_context_recall,
     calculate_faithfulness,
     evaluate_ranking,
     mean,
-    RankedItem,
 )
-from app.infrastructure.embeddings.deterministic_provider import DeterministicEmbeddingProvider
 from evaluation.runners.retrieval_eval import _InMemoryVectorStore
 
 
@@ -197,7 +197,10 @@ async def run_benchmark(
             "p95_latency_ms": calculate_p95(latencies),
         }
         results_table.append(row)
-        print(f"Results for {c_name}: Recall@5={row['recall_at_5']}, MRR={row['mrr']}, Faithfulness={row['faithfulness']}")
+        print(
+            f"Results for {c_name}: Recall@5={row['recall_at_5']}, MRR={row['mrr']}, "
+            f"Faithfulness={row['faithfulness']}"
+        )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     summary = {

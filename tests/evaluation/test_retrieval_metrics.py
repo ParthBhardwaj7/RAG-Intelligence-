@@ -10,11 +10,14 @@ import pytest
 DATASET = Path("evaluation/dataset/rag_eval_dataset.json")
 FIXTURE = DATASET.parent / "aurora_report.pdf"
 
-# Bands from the committed offline run (docs/BENCHMARKS.md and evaluation/reports).
+# Bands from the committed offline run (evaluation/reports/retrieval_eval.json).
+# Re-recorded after the header/footer fix (short pages no longer lose lines) and
+# the BM25 IDF change (Lucene IDF, always positive): keyword recall@5 0.94 -> 1.0,
+# hybrid MRR 0.82 -> 0.87.
 BANDS = {
-    "dense": {"recall@5": 0.9375, "mrr": 0.7047, "ndcg@5": 0.7561},
-    "keyword": {"recall@5": 0.9375, "mrr": 0.9479, "ndcg@5": 0.9375},
-    "hybrid": {"recall@5": 0.9375, "mrr": 0.8214, "ndcg@5": 0.8433},
+    "dense": {"recall@5": 0.9375, "mrr": 0.7078, "ndcg@5": 0.7588},
+    "keyword": {"recall@5": 1.0, "mrr": 0.9187, "ndcg@5": 0.9386},
+    "hybrid": {"recall@5": 0.9375, "mrr": 0.8698, "ndcg@5": 0.8789},
 }
 
 
@@ -37,7 +40,9 @@ async def test_offline_retrieval_stays_inside_recorded_bands(tmp_path):
     from evaluation.runners.retrieval_eval import run
 
     report = await run(DATASET, tmp_path / "retrieval.json")
+    # The 16 single-document questions; the 6 multi-document ones are skipped here.
     assert report["questions"] == 16
+    assert report["skipped_other_documents"] == 6
     for strategy, expected in BANDS.items():
         actual = report["strategies"][strategy]
         for metric, value in expected.items():

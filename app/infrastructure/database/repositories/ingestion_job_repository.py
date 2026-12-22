@@ -27,9 +27,7 @@ class IngestionJobRepository:
 
     async def list_for_document(self, document_id: uuid.UUID) -> list[IngestionJob]:
         stmt = (
-            select(IngestionJob)
-            .where(IngestionJob.document_id == document_id)
-            .order_by(IngestionJob.created_at.asc())
+            select(IngestionJob).where(IngestionJob.document_id == document_id).order_by(IngestionJob.created_at.asc())
         )
         return list((await self.session.execute(stmt)).scalars().all())
 

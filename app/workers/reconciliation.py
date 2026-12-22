@@ -15,7 +15,6 @@ Solves the dual failure modes:
 from __future__ import annotations
 
 import datetime
-import json
 import time
 import uuid
 
@@ -23,7 +22,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.infrastructure.database.models import Document, DocumentStatus, IngestionJob, JobStatus
+from app.infrastructure.database.models import Document, DocumentStatus, JobStatus
 from app.infrastructure.database.repositories.chunk_repository import ChunkRepository
 from app.infrastructure.database.repositories.document_repository import DocumentRepository
 from app.infrastructure.database.repositories.ingestion_job_repository import IngestionJobRepository
@@ -61,11 +60,7 @@ class ReconciliationEngine:
         failed_count = 0
 
         async with self.session_factory() as session:
-            stmt = (
-                select(Document)
-                .where(Document.status.in_(transient_statuses))
-                .where(Document.updated_at < cutoff)
-            )
+            stmt = select(Document).where(Document.status.in_(transient_statuses)).where(Document.updated_at < cutoff)
             # Use PostgreSQL row locking (SKIP LOCKED) to prevent two workers reconciling concurrently
             if session.bind and session.bind.dialect.name != "sqlite":
                 stmt = stmt.with_for_update(skip_locked=True)
@@ -105,7 +100,9 @@ class ReconciliationEngine:
                 # - All chunk IDs in DB must be present in ChromaDB
                 chroma_ids = {c["id"] for c in chroma_chunks}
                 db_ids = {c.vector_id or c.public_id for c in db_chunks}
-                has_all_ids = (expected_count > 0) and (db_ids.issubset(chroma_ids) or len(chroma_ids) == expected_count)
+                has_all_ids = (expected_count > 0) and (
+                    db_ids.issubset(chroma_ids) or len(chroma_ids) == expected_count
+                )
 
                 # Case A: True completeness -> worker crashed after indexing, safe to heal
                 if expected_count > 0 and len(chroma_chunks) == expected_count and has_all_ids:
@@ -119,7 +116,9 @@ class ReconciliationEngine:
                     # Clean up old versions
                     try:
                         await chunk_repo.delete_older_than(doc.id, target_version)
-                        await self.vector_store.delete_older_versions(namespace, doc_public_id, keep_version=target_version)
+                        await self.vector_store.delete_older_versions(
+                            namespace, doc_public_id, keep_version=target_version
+                        )
                     except Exception as clean_err:
                         logger.warning("reconciliation_cleanup_old_versions_error", error=str(clean_err))
 
@@ -137,12 +136,14 @@ class ReconciliationEngine:
                         attempts=attempts,
                     )
                     job_id_str = job.public_id if job else (await job_repo.create(doc.id)).public_id
-                    await self.queue.enqueue({
-                        "job_id": job_id_str,
-                        "document_id": doc_public_id,
-                        "attempt": attempts + 1,
-                        "target_version": target_version,
-                    })
+                    await self.queue.enqueue(
+                        {
+                            "job_id": job_id_str,
+                            "document_id": doc_public_id,
+                            "attempt": attempts + 1,
+                            "target_version": target_version,
+                        }
+                    )
                     requeued_count += 1
 
                 # Case C: Retries exhausted -> route to DLQ with full diagnostic metadata and mark FAILED
@@ -219,16 +220,20 @@ class ReconciliationEngine:
                                 # Re-enqueue
                                 job = await IngestionJobRepository(session).create(doc.id)
                                 target_version = (doc.active_version or 1) + 1
-                                await DocumentRepository(session).stage_version(doc.id, target_version, DocumentStatus.UPLOADED)
+                                await DocumentRepository(session).stage_version(
+                                    doc.id, target_version, DocumentStatus.UPLOADED
+                                )
                                 await session.commit()
 
-                                await self.queue.enqueue({
-                                    "job_id": job.public_id,
-                                    "document_id": doc_id,
-                                    "attempt": 0,
-                                    "target_version": target_version,
-                                    "replayed_from_dlq": True,
-                                })
+                                await self.queue.enqueue(
+                                    {
+                                        "job_id": job.public_id,
+                                        "document_id": doc_id,
+                                        "attempt": 0,
+                                        "target_version": target_version,
+                                        "replayed_from_dlq": True,
+                                    }
+                                )
 
                                 # Record audit history in Redis
                                 audit_data = {
@@ -237,7 +242,9 @@ class ReconciliationEngine:
                                     "doc_id": doc_id,
                                     "target_version": target_version,
                                 }
-                                await redis.hset(f"dlq:audit:{doc_id}", mapping={k: str(v) for k, v in audit_data.items()})
+                                await redis.hset(
+                                    f"dlq:audit:{doc_id}", mapping={k: str(v) for k, v in audit_data.items()}
+                                )
                                 replayed += 1
                             else:
                                 skipped += 1

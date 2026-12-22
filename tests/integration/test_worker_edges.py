@@ -6,7 +6,7 @@ import pytest
 
 from app.core.exceptions import StorageError
 from tests.conftest import auth_headers, make_pdf, register_and_login, upload_pdf
-from tests.e2e.test_full_flow import _upload_and_wait_ready
+from tests.e2e.test_full_flow import _corrupt_stored_blob, _upload_and_wait_ready
 
 pytestmark = pytest.mark.integration
 
@@ -81,7 +81,9 @@ class TestWorkerEdges:
         assert again.json()["status"] == "READY"
         assert again.json()["chunk_count"] == chunk_count
 
-        corrupt = await upload_pdf(client, token, b"%PDF-1.7 not actually a pdf", "bad.pdf")
+        other = make_pdf(["A second document that will be corrupted in storage."], tmp_path / "bad.pdf").read_bytes()
+        corrupt = await upload_pdf(client, token, other, "bad.pdf")
+        await _corrupt_stored_blob(container, corrupt["document_id"])
         for _ in range(8):
             await container.worker.drain_once()
             polled = await client.get(f"/api/v1/documents/{corrupt['document_id']}/status", headers=auth_headers(token))

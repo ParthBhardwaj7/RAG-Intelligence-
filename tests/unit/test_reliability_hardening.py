@@ -9,13 +9,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import datetime
 import uuid
-import pytest
 from unittest.mock import AsyncMock, MagicMock
 
-from app.core.exceptions import AuthorizationError, NotFoundError, VectorStoreError
+import pytest
+
+from app.core.exceptions import AuthorizationError, VectorStoreError
 from app.domain.query.citations import (
     detect_claim_contradiction,
     extract_citations,
@@ -23,7 +22,7 @@ from app.domain.query.citations import (
 )
 from app.domain.retrieval.base import RetrievalRequest, RetrievedChunk
 from app.domain.retrieval.dense import DenseRetriever
-from app.infrastructure.database.models import Document, DocumentStatus, IngestionJob, JobStatus, User
+from app.infrastructure.database.models import Document, DocumentStatus, User
 from app.infrastructure.vectorstore.base import ScoredChunk, VectorRecord, VectorStore
 from app.workers.reconciliation import ReconciliationEngine
 
@@ -34,15 +33,17 @@ from app.workers.reconciliation import ReconciliationEngine
 class TestCitationAndClaimVerification:
     def test_verifies_correct_numeric_claims(self):
         sentence = "In fiscal 2025 the company reported total revenue of $4.2 billion [1]."
-        chunk_text = "Financial Highlights. In fiscal year 2025 the company reported total revenue of 4.2 billion dollars."
-        is_supported, score, missing = verify_sentence_grounding(sentence, chunk_text)
+        chunk_text = (
+            "Financial Highlights. In fiscal year 2025 the company reported total revenue of 4.2 billion dollars."
+        )
+        is_supported, _score, missing = verify_sentence_grounding(sentence, chunk_text)
         assert is_supported is True
         assert len(missing) == 0
 
     def test_detects_hallucinated_numeric_figures(self):
         sentence = "The company reported net profit of $50 million [1]."
         chunk_text = "Net profit for the year reached $45 million, an increase of 10 percent."
-        is_supported, score, missing = verify_sentence_grounding(sentence, chunk_text)
+        is_supported, _score, missing = verify_sentence_grounding(sentence, chunk_text)
         assert is_supported is False
         assert "$50" in missing or "50" in missing
 
@@ -57,7 +58,7 @@ class TestCitationAndClaimVerification:
         assert is_contra is True
         assert "growth vs decline" in reason or "polarity" in reason
 
-        is_supported, score, issues = verify_sentence_grounding(contradictory_sentence, chunk_text)
+        is_supported, _score, issues = verify_sentence_grounding(contradictory_sentence, chunk_text)
         assert is_supported is False
         assert any("polarity" in issue or "decline" in issue for issue in issues)
 
@@ -126,9 +127,8 @@ class MockVectorStore(VectorStore):
                 continue
             if doc_version is not None and chunk_ver != doc_version:
                 continue
-            if document_versions and chunk_doc_id in document_versions:
-                if chunk_ver != document_versions[chunk_doc_id]:
-                    continue
+            if document_versions and chunk_doc_id in document_versions and chunk_ver != document_versions[chunk_doc_id]:
+                continue
 
             hits.append(ScoredChunk(id=r.id, text=r.text, score=0.9, distance=0.1, metadata=meta))
         return hits[:top_k]
@@ -149,19 +149,16 @@ class MockVectorStore(VectorStore):
         ]
         return before - len(self.records[namespace])
 
-    async def get_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> list[dict]:
+    async def get_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> list[dict]:
         res = []
         for r in self.records.get(namespace, []):
-            if r.metadata.get("document_id") == document_id:
-                if doc_version is None or r.metadata.get("doc_version", 1) == doc_version:
-                    res.append({"id": r.id, "metadata": r.metadata, "text": r.text})
+            if r.metadata.get("document_id") == document_id and (
+                doc_version is None or r.metadata.get("doc_version", 1) == doc_version
+            ):
+                res.append({"id": r.id, "metadata": r.metadata, "text": r.text})
         return res
 
-    async def count_document_chunks(
-        self, namespace: str, document_id: str, doc_version: int | None = None
-    ) -> int:
+    async def count_document_chunks(self, namespace: str, document_id: str, doc_version: int | None = None) -> int:
         return len(await self.get_document_chunks(namespace, document_id, doc_version))
 
     async def count(self, namespace: str) -> int:
@@ -367,7 +364,6 @@ class TestFailureInjectionScenarios:
     @pytest.mark.asyncio
     async def test_scenario_document_deleted_during_reindexing_not_resurrected(self):
         """If document is marked DELETED while reindex is running, worker must never promote it to READY."""
-        pipeline_mock = MagicMock()
         curr_doc = Document(
             id=uuid.uuid4(),
             user_id=uuid.uuid4(),

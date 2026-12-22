@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+
 import fitz  # PyMuPDF
 
 DATASET_DIR = pathlib.Path("evaluation/dataset")
@@ -159,7 +160,7 @@ def create_adversarial_security_pdf():
 
 def update_eval_dataset_json():
     dataset_file = DATASET_DIR / "rag_eval_dataset.json"
-    with open(dataset_file, "r", encoding="utf-8") as f:
+    with open(dataset_file, encoding="utf-8") as f:
         data = json.load(f)
 
     # Expand questions covering the new documents

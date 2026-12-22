@@ -35,8 +35,18 @@ async def run(dataset_path: Path, out_path: Path) -> dict:
     )
 
     dataset = json.loads(dataset_path.read_text(encoding="utf-8"))
-    pdf_path = dataset_path.parent / dataset["fixture_document"]
+    fixture_name = dataset["fixture_document"]
+    pdf_path = dataset_path.parent / fixture_name
     doc_id = f"doc_{uuid.uuid4().hex}"
+    # Only the fixture document is indexed here, and relevance is judged by page
+    # number alone. Questions whose ground truth lives in another document (the
+    # multi-document benchmark) would be scored against the wrong pages, so they
+    # are left out of this single-document run.
+    questions = [
+        q
+        for q in dataset["questions"]
+        if all(s.get("document", fixture_name) == fixture_name for s in q["expected_sources"])
+    ]
 
     parser = PDFParser()
     parsed = await parser.parse(pdf_path.read_bytes(), document_id=doc_id,
@@ -48,7 +58,8 @@ async def run(dataset_path: Path, out_path: Path) -> dict:
         "dataset": dataset["name"],
         "provider": embedder.model_name,
         "pages": parsed.page_count,
-        "questions": len(dataset["questions"]),
+        "questions": len(questions),
+        "skipped_other_documents": len(dataset["questions"]) - len(questions),
         "strategies": {},
     }
 
@@ -95,7 +106,7 @@ async def run(dataset_path: Path, out_path: Path) -> dict:
             retriever = HybridRetriever(dense, keyword, RetrievalSettings())
 
         per_question = []
-        for q in dataset["questions"]:
+        for q in questions:
             relevant_pages = {s["page"] for s in q["expected_sources"]}
             t0 = time.perf_counter()
             hits = await retriever.retrieve(

@@ -10,6 +10,7 @@ Protects against:
 from __future__ import annotations
 
 import re
+
 import fitz
 
 from app.core.exceptions import FileValidationError, UnsupportedDocumentError

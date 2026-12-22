@@ -22,6 +22,11 @@ class QueryRequest(BaseModel):
     prompt_version: str | None = Field(default=None, description="Per-request prompt version override")
     embedding_model: str | None = Field(default=None, description="Per-request embedding model override")
     chunk_strategy: str | None = Field(default=None, description="Per-request chunking strategy override")
+    collection_override: str | None = Field(
+        default=None,
+        pattern=r"^rag_eval_[a-z0-9_]{1,64}$",
+        description="Per-request collection override behind eval hooks (strictly rag_eval_* only)",
+    )
 
 
 class SourceCitationModel(BaseModel):

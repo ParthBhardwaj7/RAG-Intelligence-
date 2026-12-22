@@ -78,6 +78,7 @@ class HybridRetriever(Retriever):
                 top_k=leg_top_k,
                 document_ids=request.document_ids,
                 min_similarity=request.min_similarity,
+                embedding_model=getattr(request, "embedding_model", None),
             )
         )
         keyword_task = self.keyword.retrieve(

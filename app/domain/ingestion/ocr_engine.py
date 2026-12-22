@@ -43,9 +43,10 @@ class OCREngine:
 
         # Secondary fallback: if pytesseract is installed in environment
         try:
+            import io
+
             import pytesseract
             from PIL import Image
-            import io
 
             pix = page.get_pixmap(dpi=self.dpi)
             img = Image.open(io.BytesIO(pix.tobytes("png")))

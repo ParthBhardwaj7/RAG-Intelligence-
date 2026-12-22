@@ -10,7 +10,6 @@ This package provides non-intrusive, flag-gated extensions for:
 from __future__ import annotations
 
 import os
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -44,6 +43,7 @@ ALLOWED_CHUNK_STRATEGIES = {"fixed", "recursive", "layout"}
 
 class ReindexRequest(BaseModel):
     """Request schema for namespaced reindexing."""
+
     config_hash: str
     embedding_model: str | None = None
     chunk_strategy: str | None = None
@@ -54,6 +54,7 @@ class ReindexRequest(BaseModel):
 
 class ReindexResponse(BaseModel):
     """Response schema for namespaced reindexing."""
+
     status: str
     config_hash: str
     collection_name: str

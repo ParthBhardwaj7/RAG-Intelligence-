@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+
 import structlog
 
 from app.domain.retrieval.base import RetrievedChunk
@@ -42,9 +43,7 @@ class CrossEncoderReranker(Reranker):
             self._model = None
             logger.info("cross_encoder_using_inprocess_fallback")
 
-    async def rerank(
-        self, query: str, chunks: list[RetrievedChunk], *, top_n: int
-    ) -> list[RetrievedChunk]:
+    async def rerank(self, query: str, chunks: list[RetrievedChunk], *, top_n: int) -> list[RetrievedChunk]:
         if not chunks or top_n <= 0:
             return []
         if len(chunks) <= 1:
@@ -56,7 +55,7 @@ class CrossEncoderReranker(Reranker):
             pairs = [[query, c.content] for c in chunks]
             try:
                 scores = self._model.predict(pairs)
-                scored = list(zip(scores, chunks))
+                scored = list(zip(scores, chunks, strict=True))
                 scored.sort(key=lambda x: x[0], reverse=True)
                 return [
                     RetrievedChunk(
@@ -89,7 +88,7 @@ class CrossEncoderReranker(Reranker):
             c_token_set = set(c_tokens)
             # Token overlap ratio
             overlap = len(q_tokens & c_token_set) / max(1, len(q_tokens))
-            
+
             # Exact phrase match bonus
             phrase_bonus = 0.5 if (q_lower in text_lower and len(q_lower) > 5) else 0.0
 

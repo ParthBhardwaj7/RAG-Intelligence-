@@ -283,10 +283,14 @@ class IngestionPipeline:
         # In Blue/Green: If this was a re-index of an already READY document,
         # preserve READY status so live queries continue serving active_version!
         if is_reindex:
-            await repo.update_status(document_id, DocumentStatus.READY, error_message=f"Reindex failed at {stage}: {message}"[:2000])
+            await repo.update_status(
+                document_id, DocumentStatus.READY, error_message=f"Reindex failed at {stage}: {message}"[:2000]
+            )
         else:
             await repo.update_status(document_id, DocumentStatus.FAILED, error_message=message[:2000])
 
         await repo.session.commit()
-        logger.warning("ingestion_stage_failed", stage=stage, error_code=code, permanent=permanent, is_reindex=is_reindex)
+        logger.warning(
+            "ingestion_stage_failed", stage=stage, error_code=code, permanent=permanent, is_reindex=is_reindex
+        )
         return IngestionOutcome(ok=False, error_code=code, error_message=message, permanent_failure=permanent)
